@@ -65,7 +65,7 @@ export struct ExportPage {
       return;
     }
     const bytes: Uint8Array = utf8Encode(result.content);
-    ExportFileWriter.write(uris[0], bytes);
+    await ExportFileWriter.write(uris[0], bytes);
     Toast.show(S.export());
   }
 

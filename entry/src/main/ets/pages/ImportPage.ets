@@ -93,11 +93,15 @@ export struct ImportPage {
         return;
       }
       const uri: string = uris[0];
-      const file = fs.openSync(uri, 0o0);
-      const stat = fs.statSync(file.fd);
-      const buffer: ArrayBuffer = new ArrayBuffer(stat.size);
-      fs.readSync(file.fd, buffer);
-      fs.closeSync(file);
+      const file: fs.File = await fs.open(uri, fs.OpenMode.READ_ONLY);
+      let buffer: ArrayBuffer;
+      try {
+        const stat: fs.Stat = await fs.stat(file.fd);
+        buffer = new ArrayBuffer(stat.size);
+        await fs.read(file.fd, buffer);
+      } finally {
+        await fs.close(file);
+      }
       const content: string = decodeUtf8(new Uint8Array(buffer));
       await this.handleContent(kind, content);
     } catch (e) {
