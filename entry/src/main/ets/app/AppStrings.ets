@@ -50,6 +50,408 @@ export class S {
     }
   }
 
+  static watchServiceError(): string {
+    return S.r('watchServiceError');
+  }
+  static launcherChoice(): string {
+    return S.r('launcherChoice');
+  }
+  static launcherBase(): string {
+    return S.r('launcherBase');
+  }
+  static launcherModern(): string {
+    return S.r('launcherModern');
+  }
+  static launcherShield(): string {
+    return S.r('launcherShield');
+  }
+  static launcherFailure(): string {
+    return S.r('launcherFailure');
+  }
+  static launcherSuccess(): string {
+    return S.r('launcherSuccess');
+  }
+  static websiteTitle(): string {
+    return S.r('websiteTitle');
+  }
+  static websiteDescription(): string {
+    return S.r('websiteDescription');
+  }
+  static websiteHint(): string {
+    return S.r('websiteHint');
+  }
+  static websiteBad(): string {
+    return S.r('websiteBad');
+  }
+  static websiteAdd(): string {
+    return S.r('websiteAdd');
+  }
+  static websiteRemove(): string {
+    return S.r('websiteRemove');
+  }
+  static websiteIcons(): string {
+    return S.r('websiteIcons');
+  }
+  static websiteConsent(): string {
+    return S.r('websiteConsent');
+  }
+  static websiteEnable(): string {
+    return S.r('websiteEnable');
+  }
+  static websiteFetch(): string {
+    return S.r('websiteFetch');
+  }
+  static websiteMissing(): string {
+    return S.r('websiteMissing');
+  }
+  static websiteUse(): string {
+    return S.r('websiteUse');
+  }
+  static websiteDisabled(): string {
+    return S.r('websiteDisabled');
+  }
+  static websiteHelp(): string {
+    return S.r('websiteHelp');
+  }
+  static websiteNoEntries(): string {
+    return S.r('websiteNoEntries');
+  }
+  static watchCheck(): string {
+    return S.r('watchCheck');
+  }
+  static watchCheckNow(): string {
+    return S.r('watchCheckNow');
+  }
+  static watchInfo(): string {
+    return S.r('watchInfo');
+  }
+  static watchOffline(): string {
+    return S.r('watchOffline');
+  }
+  static watchUnsupported(): string {
+    return S.r('watchUnsupported');
+  }
+  static watchUnauthorized(): string {
+    return S.r('watchUnauthorized');
+  }
+  static watchConsent(): string {
+    return S.r('watchConsent');
+  }
+  static watchCheckFailed(): string {
+    return S.r('watchCheckFailed');
+  }
+  static watchReady(): string {
+    return S.r('watchReady');
+  }
+  static watchNoP2p(): string {
+    return S.r('watchNoP2p');
+  }
+  static watchNoSync(): string {
+    return S.r('watchNoSync');
+  }
+  static watchCompatible(): string {
+    return S.r('watchCompatible');
+  }
+  static watchOmitted(): string {
+    return S.r('watchOmitted');
+  }
+  static watchCounter(): string {
+    return S.r('watchCounter');
+  }
+  static watchInvalid(): string {
+    return S.r('watchInvalid');
+  }
+  static untaggedCodes(): string {
+    return S.r('untaggedCodes');
+  }
+  static tagOrder(): string {
+    return S.r('tagOrder');
+  }
+  static tagOrderInfo(): string {
+    return S.r('tagOrderInfo');
+  }
+  static tagOrderEmpty(): string {
+    return S.r('tagOrderEmpty');
+  }
+  static tagOrderReset(): string {
+    return S.r('tagOrderReset');
+  }
+  static moveTagUp(): string {
+    return S.r('moveTagUp');
+  }
+  static moveTagDown(): string {
+    return S.r('moveTagDown');
+  }
+  static settingsLayout(): string {
+    return S.r('settingsLayout');
+  }
+  static settingsDataHint(): string {
+    return S.r('settingsDataHint');
+  }
+  static settingsSecurityHint(): string {
+    return S.r('settingsSecurityHint');
+  }
+  static settingsLockHint(): string {
+    return S.r('settingsLockHint');
+  }
+  static settingsHideHint(): string {
+    return S.r('settingsHideHint');
+  }
+  static settingsFocusHint(): string {
+    return S.r('settingsFocusHint');
+  }
+  static settingsCopyHint(): string {
+    return S.r('settingsCopyHint');
+  }
+  static settingsLockOff(): string {
+    return S.r('settingsLockOff');
+  }
+  static settingsBackupOff(): string {
+    return S.r('settingsBackupOff');
+  }
+  static settingsBackupOn(): string {
+    return S.r('settingsBackupOn');
+  }
+  static settingsBackupHint(): string {
+    return S.r('settingsBackupHint');
+  }
+  static settingsOfflineHint(): string {
+    return S.r('settingsOfflineHint');
+  }
+  static settingsSignOutPrompt(): string {
+    return S.r('settingsSignOutPrompt');
+  }
+  static settingsFeedback(): string {
+    return S.r('settingsFeedback');
+  }
+  static settingsSuggest(): string {
+    return S.r('settingsSuggest');
+  }
+  static settingsPublicHint(): string {
+    return S.r('settingsPublicHint');
+  }
+  static settingsFeedbackInfo(): string {
+    return S.r('settingsFeedbackInfo');
+  }
+  static settingsRelease(): string {
+    return S.r('settingsRelease');
+  }
+  static settingsNotices(): string {
+    return S.r('settingsNotices');
+  }
+  static settingsUpstream(): string {
+    return S.r('settingsUpstream');
+  }
+  static settingsCannotOpen(): string {
+    return S.r('settingsCannotOpen');
+  }
+  static settingsOfflineFAQ(): string {
+    return S.r('settingsOfflineFAQ');
+  }
+  static settingsRestoreHelp(): string {
+    return S.r('settingsRestoreHelp');
+  }
+  static settingsTimeFAQ(): string {
+    return S.r('settingsTimeFAQ');
+  }
+  static settingsTimeHelp(): string {
+    return S.r('settingsTimeHelp');
+  }
+  static settingsOfflineTitle(): string {
+    return S.r('settingsOfflineTitle');
+  }
+  static settingsLoginHint(): string {
+    return S.r('settingsLoginHint');
+  }
+  static settingsLargeHint(): string {
+    return S.r('settingsLargeHint');
+  }
+  static settingsSortFailed(): string {
+    return S.r('settingsSortFailed');
+  }
+  static googleAuthenticatorName(): string {
+    return S.r('googleAuthenticatorName');
+  }
+  static brandIcon(): string {
+    return S.r('brandIcon');
+  }
+  static automaticBrand(): string {
+    return S.r('automaticBrand');
+  }
+  static previousBrands(): string {
+    return S.r('previousBrands');
+  }
+  static moreBrands(): string {
+    return S.r('moreBrands');
+  }
+  static passkeyInstructions(): string {
+    return S.r('passkeyInstructions');
+  }
+  static passkeyPending(): string {
+    return S.r('passkeyPending');
+  }
+  static openPasskey(): string {
+    return S.r('openPasskey');
+  }
+  static useTotp(): string {
+    return S.r('useTotp');
+  }
+  static deleteWarning(): string {
+    return S.r('deleteWarning');
+  }
+  static deletePhotos(arg: number): string {
+    return S.r('deletePhotos', [arg]);
+  }
+  static deleteCodes(arg: number): string {
+    return S.r('deleteCodes', [arg]);
+  }
+  static deleteLocker(arg: number): string {
+    return S.r('deleteLocker', [arg]);
+  }
+  static deleteMissing(): string {
+    return S.r('deleteMissing');
+  }
+  static deleteBehaviour(): string {
+    return S.r('deleteBehaviour');
+  }
+  static deleteAnother(): string {
+    return S.r('deleteAnother');
+  }
+  static deleteOther(): string {
+    return S.r('deleteOther');
+  }
+  static deleteReason(): string {
+    return S.r('deleteReason');
+  }
+  static deleteFeedback(): string {
+    return S.r('deleteFeedback');
+  }
+  static confirmAccountEmail(): string {
+    return S.r('confirmAccountEmail');
+  }
+  static compactLayout(): string {
+    return S.r('compactLayout');
+  }
+  static lightMode(): string {
+    return S.r('lightMode');
+  }
+  static darkMode(): string {
+    return S.r('darkMode');
+  }
+  static chineseName(): string {
+    return S.r('chineseName');
+  }
+  static englishName(): string {
+    return S.r('englishName');
+  }
+  static languageRestart(): string {
+    return S.r('languageRestart');
+  }
+  static serverEndpoint(): string {
+    return S.r('serverEndpoint');
+  }
+  static endpointFailed(): string {
+    return S.r('endpointFailed');
+  }
+  static backupDescription(): string {
+    return S.r('backupDescription');
+  }
+  static backupDownload(): string {
+    return S.r('backupDownload');
+  }
+  static backupDirectory(): string {
+    return S.r('backupDirectory');
+  }
+  static backupNow(): string {
+    return S.r('backupNow');
+  }
+  static disableBackup(): string {
+    return S.r('disableBackup');
+  }
+  static backupSaved(): string {
+    return S.r('backupSaved');
+  }
+  static backupFailed(): string {
+    return S.r('backupFailed');
+  }
+  static importFile(): string {
+    return S.r('importFile');
+  }
+  static deviceAuthentication(): string {
+    return S.r('deviceAuthentication');
+  }
+  static lockPin(): string {
+    return S.r('lockPin');
+  }
+  static lockOff(): string {
+    return S.r('lockOff');
+  }
+  static pinHint(): string {
+    return S.r('pinHint');
+  }
+  static currentLockCredential(): string {
+    return S.r('currentLockCredential');
+  }
+  static lockAfter(): string {
+    return S.r('lockAfter');
+  }
+  static lockImmediately(): string {
+    return S.r('lockImmediately');
+  }
+  static lockSeconds(arg: number): string {
+    return S.r('lockSeconds', [arg]);
+  }
+  static unlockApp(): string {
+    return S.r('unlockApp');
+  }
+  static lockFailed(): string {
+    return S.r('lockFailed');
+  }
+  static newEmail(): string {
+    return S.r('newEmail');
+  }
+  static currentDevice(): string {
+    return S.r('currentDevice');
+  }
+  static endSession(): string {
+    return S.r('endSession');
+  }
+  static endSessionConfirm(): string {
+    return S.r('endSessionConfirm');
+  }
+  static emailMfaConfirm(): string {
+    return S.r('emailMfaConfirm');
+  }
+  static emailMfaOn(): string {
+    return S.r('emailMfaOn');
+  }
+  static emailMfaOff(): string {
+    return S.r('emailMfaOff');
+  }
+  static emailMfaLegacy(): string {
+    return S.r('emailMfaLegacy');
+  }
+  static verificationCode(): string {
+    return S.r('verificationCode');
+  }
+  static googleBatch(arg: string): string {
+    return S.r('googleBatch', [arg]);
+  }
+  static shareMinutes(arg: number): string {
+    return S.r('shareMinutes', [arg]);
+  }
+  static shareDuration(): string {
+    return S.r('shareDuration');
+  }
+  static copyCodes(): string {
+    return S.r('copyCodes');
+  }
+  static codesCopied(): string {
+    return S.r('codesCopied');
+  }
+  static newestFirst(): string {
+    return S.r('newestFirst');
+  }
   static offlineMigrationRunning(): string {
     return S.r('offlineMigrationRunning');
   }
@@ -614,9 +1016,6 @@ export class S {
   static aboutSubtitle(): string {
     return S.r('aboutSubtitle');
   }
-  static aboutVersion(): string {
-    return S.r('aboutVersion');
-  }
   static errorWithStatus(arg: number): string {
     return S.r('errorWithStatus', [arg]);
   }
@@ -640,12 +1039,6 @@ export class S {
   }
   static unofficialPort(): string {
     return S.r('unofficialPort');
-  }
-  static futureFeature(): string {
-    return S.r('futureFeature');
-  }
-  static futureFeatureDetail(): string {
-    return S.r('futureFeatureDetail');
   }
   static appearance(): string {
     return S.r('appearance');
@@ -688,5 +1081,23 @@ export class S {
   }
   static signupHelp(): string {
     return S.r('signupHelp');
+  }
+  static currentPassword(): string {
+    return S.r('currentPassword');
+  }
+  static newPassword(): string {
+    return S.r('newPassword');
+  }
+  static recoveredResetPassword(): string {
+    return S.r('recoveredResetPassword');
+  }
+  static signOutOtherDevices(): string {
+    return S.r('signOutOtherDevices');
+  }
+  static passwordUpdated(): string {
+    return S.r('passwordUpdated');
+  }
+  static passwordUpdateFailed(): string {
+    return S.r('passwordUpdateFailed');
   }
 }

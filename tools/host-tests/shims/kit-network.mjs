@@ -54,6 +54,8 @@ class HttpRequest {
       // is preferentially read when a request is initiated",
       // @ohos.net.http.d.ts:136-146) — an API client must opt OUT of that.
       usingCache: options.usingCache,
+      maxRedirects: options.maxRedirects,
+      maxLimit: options.maxLimit,
       // Recorded so tests can prove TLS stays at the system default.
       caPath: options.caPath,
       caData: options.caData,

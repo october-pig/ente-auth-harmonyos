@@ -141,6 +141,7 @@ export class CodeStore {
       code = Code.withError(parseError.toString(), entity.rawData);
     }
     code.generatedID = entity.generatedID;
+    code.createdAt = entity.createdAt;
     code.hasSynced = entity.hasSynced;
     return code;
   }

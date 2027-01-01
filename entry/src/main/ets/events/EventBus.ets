@@ -73,9 +73,11 @@ export class Events {
   static readonly CODES_UPDATED = 'CodesUpdatedEvent';
   /** Presentation progress only; carries no code/account data. */
   static readonly OFFLINE_MIGRATION_CHANGED = 'OfflineMigrationChangedEvent';
+  static readonly PASSKEY_RETURNED = 'PasskeyReturnedEvent';
   static readonly SIGNED_IN = 'SignedInEvent';
   static readonly SIGNED_OUT = 'SignedOutEvent';
   static readonly TRIGGER_LOGOUT = 'TriggerLogoutEvent';
+  static readonly TAG_ORDER_CHANGED = 'TagOrderChanged';
   static readonly ICONS_CHANGED = 'IconsChangedEvent';
   /**
    * Fired when `should_hide_codes` changes.

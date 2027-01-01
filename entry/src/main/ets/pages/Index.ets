@@ -33,6 +33,11 @@ import { HomePage, HOME_TITLE_FADE_HEIGHT } from './HomePage';
 import { OnboardingPage, EmailEntryPage, OtpEntryPage, PasswordSetPage,
   PasswordReentryPage, RecoveryKeyPage, RecoverAccountPage, SrpLoginPage,
   TwoFactorPage } from './OnboardingFlow';
+import { EndpointPage } from './EndpointPage';
+import { LocalBackupPage } from './LocalBackupPage';
+import { PasskeyPage } from './PasskeyPage';
+import { AppLockPage } from './AppLockPage';
+import { AccountPasswordPage, AccountSettingsPage } from './AccountPages';
 import { SetupSecretKeyPage } from './SetupSecretKeyPage';
 import { ScannerPage } from './ScannerPage';
 import { ImportPage } from './ImportPage';
@@ -50,11 +55,13 @@ class IndexRootHost implements RootNavigationHost {
   private onAuthenticated: () => void;
   private onOnboarding: () => void;
   private onRecovery: () => void;
+  private onPasswordReset: () => void;
 
-  constructor(onAuthenticated: () => void, onOnboarding: () => void, onRecovery: () => void) {
+  constructor(onAuthenticated: () => void, onOnboarding: () => void, onRecovery: () => void, onPasswordReset: () => void) {
     this.onAuthenticated = onAuthenticated;
     this.onOnboarding = onOnboarding;
     this.onRecovery = onRecovery;
+    this.onPasswordReset = onPasswordReset;
   }
 
   showAuthenticatedRoot(): void {
@@ -62,6 +69,8 @@ class IndexRootHost implements RootNavigationHost {
   }
 
   showSessionRecoveryRoot(): void { this.onRecovery(); }
+
+  showPasswordResetRoot(): void { this.onPasswordReset(); }
 
   showOnboardingRoot(): void {
     this.onOnboarding();
@@ -71,10 +80,12 @@ class IndexRootHost implements RootNavigationHost {
 @Entry
 @Component
 struct Index {
+  @StorageProp('appLocked') appLocked: boolean = true;
   @State ready: boolean = false;
   /** Which ROOT the mounted Navigation renders. Never gates the Navigation itself. */
   @State authenticatedRoot: boolean = false;
   @State recoveryRoot: boolean = false;
+  @State passwordResetRoot: boolean = false;
   private readonly sessionController: RootSessionController = new RootSessionController();
   private navStack: NavPathStack = new NavPathStack();
   private homeScroller: Scroller = new Scroller();
@@ -85,13 +96,26 @@ struct Index {
     Router.setRootHost(new IndexRootHost(
       () => {
         this.recoveryRoot = false;
+        this.passwordResetRoot = false;
         this.authenticatedRoot = true;
       },
       () => {
         this.recoveryRoot = false;
+        this.passwordResetRoot = false;
         this.authenticatedRoot = false;
       },
-      () => { this.recoveryRoot = true; this.authenticatedRoot = false; this.ready = true; }));
+      () => {
+        this.recoveryRoot = true;
+        this.passwordResetRoot = false;
+        this.authenticatedRoot = false;
+        this.ready = true;
+      },
+      () => {
+        this.recoveryRoot = false;
+        this.passwordResetRoot = true;
+        this.authenticatedRoot = false;
+        this.ready = true;
+      }));
     this.sessionController.mount();
     this.decide();
   }
@@ -103,6 +127,10 @@ struct Index {
 
   private async decide(): Promise<void> {
     if (Configuration.instance.isSessionExpired()) { Router.goToSessionRecoveryRoot(); return; }
+    if (Configuration.instance.needsPasswordReset() && Configuration.instance.hasConfiguredAccount()) {
+      Router.goToAuthenticatedRoot();
+      return;
+    }
     const revision = Configuration.instance.getAccountRevision();
     const hasAccount: boolean = Configuration.instance.hasConfiguredAccount();
     if (hasAccount) {
@@ -155,12 +183,24 @@ struct Index {
         OtpEntryPage()
       } else if (name === 'password-set') {
         PasswordSetPage()
+      } else if (name === 'account-password') {
+        AccountPasswordPage()
+      } else if (name === 'endpoint') {
+        EndpointPage()
+      } else if (name === 'local-backups') {
+        LocalBackupPage()
+      } else if (name === 'app-lock') {
+        AppLockPage({ settings: true })
+      } else if (name.startsWith('account-')) {
+        AccountSettingsPage({ mode: name })
       } else if (name === 'password-reenter') {
         PasswordReentryPage()
       } else if (name === 'recovery-key') {
         RecoveryKeyPage()
       } else if (name === 'recover') {
         RecoverAccountPage()
+      } else if (name === 'passkey-login') {
+        PasskeyPage()
       } else if (name === 'login-srp') {
         SrpLoginPage()
       } else if (name === 'two-factor') {
@@ -197,12 +237,19 @@ struct Index {
     if (name === 'settings-data') { return S.data(); }
     if (name === 'settings-account') { return S.accountSection(); }
     if (name === 'settings-appearance') { return S.appearance(); }
+    if (name === 'settings-launcher') { return S.launcherChoice(); }
+    if (name === 'settings-watch') { return S.watchCheck(); }
+    if (name === 'settings-websites') { return S.websiteTitle(); }
+    if (name === 'settings-tags') { return S.tagOrder(); }
+    if (name === 'settings-support') { return S.support(); }
     if (name === 'settings-about') { return S.about(); }
     return S.settings();
   }
 
   build() {
-    if (!this.ready) {
+    if (this.appLocked) {
+      AppLockPage()
+    } else if (!this.ready) {
       Stack() {
         LoadingProgress()
           .width(42)
@@ -219,6 +266,8 @@ struct Index {
       HdsNavigation(this.navStack) {
         if (this.recoveryRoot) {
           SessionRecoveryPage()
+        } else if (this.passwordResetRoot) {
+          AccountPasswordPage({ isReset: true })
         } else if (this.authenticatedRoot) {
           HomePage({ sortRequest: this.homeSortRequest,
             scroller: this.homeScroller })

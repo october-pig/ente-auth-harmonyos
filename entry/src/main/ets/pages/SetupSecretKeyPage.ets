@@ -4,7 +4,9 @@
  * steam detection exact).
  */
 import { promptAction } from '@kit.ArkUI';
+import { BrandPicker, BrandBadge } from '../components/BrandIcon';
 import { Code } from '../models/Code';
+import { websiteHost } from '../models/Websites';
 import { CodeDisplay } from '../models/CodeDisplay';
 import { OtpType, OtpAlgorithm } from '../otp/OtpTypes';
 import { getOTP } from '../otp/TotpUtil';
@@ -31,8 +33,13 @@ export struct SetupSecretKeyPage {
   @State type: OtpType = OtpType.totp;
   @State period: string = '30';
   @State digits: string = '6';
+  @State pickingBrand: boolean = false;
+  @State brandId: string = '';
+  @State brandSource: string = '';
   @State showAdvanced: boolean = false;
   @State tags: string[] = [];
+  @State websites: string[] = [];
+  @State websiteDraft: string = '';
   @State busy: boolean = false;
 
   editingCode: Code | undefined = undefined;
@@ -52,7 +59,25 @@ export struct SetupSecretKeyPage {
       this.period = code.period.toString();
       this.digits = code.digits.toString();
       this.tags = code.display.tags.slice();
+      this.websites = code.display.websites.slice();
+      this.brandId = code.display.iconID;
+      this.brandSource = code.display.iconSrc;
     }
+  }
+
+  private addWebsite(): boolean {
+    const host = websiteHost(this.websiteDraft);
+    if (!host) { Toast.show(S.websiteBad()); return false; }
+    if (!this.websites.includes(host)) { this.websites = this.websites.concat([host]); }
+    this.websiteDraft = '';
+    return true;
+  }
+
+  @Builder
+  brandSheet() {
+    BrandPicker({ onChoose: (source: string, id: string) => {
+      this.brandId = id; this.brandSource = source; this.pickingBrand = false;
+    }, onClose: () => { this.pickingBrand = false; } })
   }
 
   private isValidInteger(s: string): boolean {
@@ -192,6 +217,29 @@ export struct SetupSecretKeyPage {
             .margin({ top: 8 })
           }
 
+          Row({ space: 8 }) {
+            BrandBadge({ issuer: this.issuer, source: this.brandSource, brandId: this.brandId })
+            Button(S.brandIcon()).onClick(() => { this.pickingBrand = true; })
+              .bindSheet($$this.pickingBrand, this.brandSheet())
+          }
+          if (this.type !== OtpType.hotp) {
+            FieldLabel({ label: S.websiteTitle() })
+            Text(S.websiteDescription()).width('100%').fontSize(13)
+              .fontColor($r('sys.color.ohos_id_color_secondary')).margin({ top: 6, bottom: 10 })
+            ForEach(this.websites, (host: string) => {
+              Row({ space: 8 }) {
+                Text(host).layoutWeight(1)
+                Button(S.websiteRemove()).fontSize(14).backgroundColor(Color.Transparent).fontColor($r('app.color.danger'))
+                  .onClick(() => { this.websites = this.websites.filter((site: string) => site !== host); })
+              }.width('100%')
+            }, (host: string) => host)
+            Row({ space: 6 }) {
+              TextInput({ text: this.websiteDraft, placeholder: S.websiteHint() }).layoutWeight(1).maxLength(2048)
+                .onChange((value: string) => { this.websiteDraft = value; })
+                .onSubmit(() => { this.addWebsite(); })
+              Button(S.websiteAdd()).enabled(!!this.websiteDraft.trim()).onClick(() => { this.addWebsite(); })
+            }.width('100%')
+          }
           Button(S.save())
             .width('100%')
             .height(46)
@@ -303,6 +351,10 @@ export struct SetupSecretKeyPage {
         this.secret.trim(), display, codeDigits, this.algorithm, period);
     }
 
+    if (this.type !== OtpType.hotp && this.websiteDraft.trim() && !this.addWebsite()) { return; }
+    newCode.display.websites = this.websites.slice();
+    newCode.display.iconID = this.brandId;
+    newCode.display.iconSrc = this.brandSource;
     try {
       await getOTP(newCode);
     } catch (e) {

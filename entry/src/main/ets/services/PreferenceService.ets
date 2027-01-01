@@ -12,6 +12,7 @@ export enum CodeSortKey {
   mostFrequentlyUsed = 2,
   recentlyUsed = 3,
   manual = 4,
+  newestFirst = 5,
 }
 
 export class PreferenceService {
@@ -37,10 +38,32 @@ export class PreferenceService {
 
   static async codeSortKey(): Promise<CodeSortKey> {
     const v = await Preferences.getIntOr('codeSortKey', 0);
-    if (v < 0 || v > 4) {
+    if (v < 0 || v > CodeSortKey.newestFirst) {
       return CodeSortKey.issuerName;
     }
     return v as CodeSortKey;
+  }
+
+  static async lastSelectedTag(): Promise<string> {
+    return Preferences.getStringOr('lastSelectedTag', '');
+  }
+
+  static async tagOrder(): Promise<string[]> {
+    const raw = await Preferences.getStringOr('tagOrder', '[]');
+    try {
+      const tags = JSON.parse(raw) as string[];
+      if (Array.isArray(tags) && tags.every((tag: string) => typeof tag === 'string')) { return tags; }
+    } catch (_error) { /* A damaged layout preference must not hide codes. */ }
+    return [];
+  }
+
+  static async setTagOrder(tags: string[]): Promise<void> {
+    await Preferences.setString('tagOrder', JSON.stringify(tags));
+    EventBus.fire(Events.TAG_ORDER_CHANGED, tags);
+  }
+
+  static async setLastSelectedTag(tag: string): Promise<void> {
+    await Preferences.setString('lastSelectedTag', tag);
   }
 
   static async setCodeSortKey(key: CodeSortKey): Promise<void> {
@@ -74,7 +97,6 @@ export class PreferenceService {
 
   static async setShouldAutoFocusOnSearchBar(v: boolean): Promise<void> {
     await Preferences.setBool('should_auto_focus_on_search_bar', v);
-    EventBus.fire(Events.ICONS_CHANGED, null);
   }
 
   static async shouldMinimizeOnCopy(): Promise<boolean> {

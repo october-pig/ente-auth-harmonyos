@@ -436,8 +436,9 @@ describe('finding D — SRP setup is retried on password reentry', () => {
 // ======================================================= finding E — logout
 
 describe('finding E — logout mirrors upstream remote/local semantics', () => {
-  async function primeSession() {
+  async function primeSession(endpoint) {
     await resetAll();
+    if (endpoint) await config().setEndpoint(endpoint);
     await config().setToken('SESSION-TOKEN');
     await config().setKeyAttributes(KeyAttributes.fromMap(sampleKeyAttributes('logout')));
     await config().setEncryptedToken('ENC');
@@ -487,8 +488,7 @@ describe('finding E — logout mirrors upstream remote/local semantics', () => {
   });
 
   it('non-production + 500 → local logout proceeds (upstream parity)', async () => {
-    await primeSession();
-    await config().setEndpoint(CUSTOM);
+    await primeSession(CUSTOM);
     route('/users/logout', 500, {});
     await UserService.logout();
     assertEquals(config().getToken(), undefined, 'custom endpoint logs out locally anyway');
@@ -496,8 +496,7 @@ describe('finding E — logout mirrors upstream remote/local semantics', () => {
   });
 
   it('non-production + transport error → local logout proceeds', async () => {
-    await primeSession();
-    await config().setEndpoint(CUSTOM);
+    await primeSession(CUSTOM);
     server.transportError = 'connection refused';
     await UserService.logout();
     assertEquals(config().getToken(), undefined, 'local logout despite transport error');
@@ -548,11 +547,11 @@ describe('finding F — persistent setters are awaitable and durable', () => {
 
   it('the values are actually persisted and re-read after a restart', async () => {
     await resetAll();
+    await config().setEndpoint(CUSTOM);
     await config().setEmail('user@example.test');
     await config().setToken('TOKEN');
     await config().setUserId(7);
     await config().setEncryptedToken('ENC');
-    await config().setEndpoint(CUSTOM);
     await config().setKeyAttributes(KeyAttributes.fromMap(sampleKeyAttributes('restart')));
     await Configuration.instance.init();
     assertEquals(config().getEmail(), 'user@example.test', 'email');

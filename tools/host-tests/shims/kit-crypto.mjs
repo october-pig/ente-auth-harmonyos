@@ -11,7 +11,7 @@
  * Mac.init(symKey) / Mac.update(blob) are async on device; doFinal() resolves
  * to a DataBlob.
  */
-import { createHash, createHmac } from 'node:crypto';
+import { createHash, createHmac, pbkdf2Sync, scryptSync, createDecipheriv } from 'node:crypto';
 
 const MAC_ALGOS = {
   SHA1: 'sha1',
@@ -31,8 +31,9 @@ class DataBlob {
 
 class SymKey {
   constructor(bytes) {
-    this._bytes = bytes;
+    this._bytes = new Uint8Array(bytes);
   }
+  clearMem() { this._bytes.fill(0); }
   getEncoded() {
     return this._bytes;
   }
@@ -126,6 +127,27 @@ class Random {
 }
 
 export const cryptoFramework = {
+  CryptoMode: { DECRYPT_MODE: 1 },
+  createKdf: algo => ({
+    async generateSecret(spec) {
+      const out = algo === 'SCRYPT' ? scryptSync(spec.passphrase, spec.salt, spec.keySize,
+        { N: spec.n, r: spec.r, p: spec.p, maxmem: spec.maxMemory })
+        : pbkdf2Sync(spec.password, spec.salt, spec.iterations, spec.keySize, algo.split('|')[1].toLowerCase());
+      return new DataBlob(new Uint8Array(out));
+    },
+  }),
+  createCipher: algo => {
+    const gcm = algo === 'AES256|GCM|NoPadding';
+    if (!gcm && algo !== 'AES256|CBC|PKCS7') throw new Error('Unsupported host cipher');
+    let cipher;
+    return {
+      async init(mode, key, params) {
+        cipher = createDecipheriv(gcm ? 'aes-256-gcm' : 'aes-256-cbc', key.getEncoded(), params.iv.data);
+        if (gcm) { cipher.setAAD(params.aad.data); cipher.setAuthTag(params.authTag.data); }
+      },
+      async doFinal(blob) { return new DataBlob(new Uint8Array(Buffer.concat([cipher.update(blob.data), cipher.final()]))); },
+    };
+  },
   createMac: (algName) => new Mac(algName),
   createMd: (algName) => new Md(algName),
   createSymKeyGenerator: (algo) => new SymKeyGenerator(algo),

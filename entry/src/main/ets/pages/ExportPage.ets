@@ -3,10 +3,14 @@
  * plain text / HTML), QR sheet, share sheet, reorder, duplicates,
  * tag input.
  */
+import { PageHeader } from '../components/NativeControls';
 import { promptAction } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
 import { ExportFileWriter } from '../storage/ExportFileWriter';
-import { common, Want } from '@kit.AbilityKit';
+import { systemShare } from '@kit.ShareKit';
+import { uniformTypeDescriptor } from '@kit.ArkData';
+import { createCodeShareLink } from '../services/CodeShare';
+import { common } from '@kit.AbilityKit';
 import { Code } from '../models/Code';
 import { Router, resolveTagInput } from './Router.ets';
 import { S } from '../app/AppStrings';
@@ -65,7 +69,8 @@ export struct ExportPage {
       return;
     }
     const bytes: Uint8Array = utf8Encode(result.content);
-    ExportFileWriter.write(uris[0], bytes);
+    try { await ExportFileWriter.write(uris[0], bytes); }
+    finally { bytes.fill(0); }
     Toast.show(S.export());
   }
 
@@ -150,23 +155,18 @@ export struct PasswordPromptPage {
     }
   }
 
+  aboutToDisappear(): void {
+    this.password = '';
+    this.confirm = '';
+    resolvePasswordPrompt(undefined);
+  }
+
   build() {
     Column() {
-      Row() {
-        Text('←')
-          .fontSize(18)
-          .onClick(() => {
-            resolvePasswordPrompt(undefined);
-            Router.back();
-          })
-        Text(S.password())
-          .fontSize(18)
-          .fontWeight(FontWeight.Bold)
-          .margin({ left: 12 })
-      }
-      .width('100%')
-      .height(52)
-      .padding({ left: 8, right: 16 })
+      PageHeader({ title: S.password(), onBack: () => {
+        resolvePasswordPrompt(undefined);
+        Router.back();
+      } })
 
       Column() {
         TextInput({ text: this.password, placeholder: S.password() })
@@ -232,20 +232,7 @@ export struct QrPage {
 
   build() {
     Column() {
-      Row() {
-        Text('←')
-          .fontSize(18)
-          .onClick(() => {
-            Router.back();
-          })
-        Text(S.qrCode())
-          .fontSize(18)
-          .fontWeight(FontWeight.Bold)
-          .margin({ left: 12 })
-      }
-      .width('100%')
-      .height(52)
-      .padding({ left: 8, right: 16 })
+      PageHeader({ title: S.qrCode(), onBack: () => { Router.back(); } })
       if (this.ready) {
         Column() {
           QrImage({ data: this.qrSource })
@@ -281,45 +268,53 @@ struct QrImage {
   }
 }
 
-/** Share sheet page — native system share of the otpauth URI. */
 @Component
 export struct SharePage {
-  @State shareText: string = '';
+  private codes: Code[] = [];
+  @State minutes: number = 5;
+  @State busy: boolean = false;
+  private visible: boolean = false;
 
   aboutToAppear(): void {
-    const param = Router.currentParam() as CodeParam | undefined;
-    if (param !== undefined && param.code !== undefined) {
-      this.shareText = param.code.rawData;
+    this.visible = true;
+    const param = Router.currentParam();
+    if (param instanceof CodesParam) { this.codes = param.codes; }
+    else if (param instanceof CodeParam && param.code !== undefined) { this.codes = [param.code]; }
+  }
+
+  aboutToDisappear(): void { this.visible = false; }
+
+  private async share(): Promise<void> {
+    if (this.busy || this.codes.length === 0) { return; }
+    this.busy = true;
+    try {
+      const links: string[] = [];
+      for (const code of this.codes) {
+        links.push(await createCodeShareLink(code, this.minutes));
+        if (!this.visible) { return; }
+      }
+      const data = new systemShare.SharedData({ utd: uniformTypeDescriptor.UniformDataType.PLAIN_TEXT,
+        content: links.join('\n') });
+      await new systemShare.ShareController(data).show(getContext(this) as common.UIAbilityContext, {});
+    } catch (_error) {
+      if (this.visible) { Toast.show(S.somethingWentWrong()); }
+    } finally {
+      if (this.visible) { this.busy = false; }
     }
   }
 
   build() {
-    Column() {
-      TopBar({ title: S.share(), onBack: () => {
-        Router.back();
-      }})
-      Column() {
-        Text(S.shareYourCode())
-          .fontSize(15)
-          .fontColor('#1A1A1A')
-        TextInput({ text: this.shareText })
-          .height(44)
-          .margin({ top: 12 })
-        Button(S.share())
-          .width('100%')
-          .height(44)
-          .margin({ top: 16 })
-          .backgroundColor('#4E5BA6')
-          .onClick(() => {
-            systemShareLauncher(this.shareText, getContext(this) as common.UIAbilityContext);
-          })
-      }
-      .width('100%')
-      .layoutWeight(1)
-      .padding({ left: 24, right: 24, top: 24 })
-    }
-    .width('100%')
-    .height('100%')
+    Column({ space: 12 }) {
+      PageHeader({ title: S.share(), onBack: () => { Router.back(); } })
+      Text(S.shareDuration()).fontSize(18)
+      ForEach([2, 5, 10], (minutes: number) => {
+        Button(S.shareMinutes(minutes)).enabled(!this.busy)
+          .backgroundColor(this.minutes === minutes ? $r('app.color.accent') : $r('app.color.surface'))
+          .fontColor(this.minutes === minutes ? Color.White : $r('sys.color.ohos_id_color_primary'))
+          .onClick(() => { this.minutes = minutes; })
+      }, (minutes: number) => minutes.toString())
+      Button(S.share()).enabled(!this.busy).onClick(() => { this.share(); })
+    }.width('100%').height('100%')
   }
 }
 
@@ -603,19 +598,6 @@ function utf8Encode(s: string): Uint8Array {
     }
   }
   return Uint8Array.from(out);
-}
-
-function systemShareLauncher(text: string, context: common.UIAbilityContext): void {
-  // ShareKit text share: open the native share panel via want.
-  const want: Want = {
-    action: 'ohos.want.action.sendData',
-    type: 'text/plain',
-    parameters: {
-      'ability.params.stream': text,
-      'ability.params.contentTitle': S.share(),
-    },
-  };
-  context.startAbility(want);
 }
 
 @Component

@@ -4,9 +4,9 @@
  * `packages/configuration` BaseConfiguration.
  *
  * Stored keys (upstream-exact):
- *   prefs: email, key_attributes, token, encrypted_token, user_id, endpoint,
+ *   prefs: email, key_attributes, encrypted_token, user_id, endpoint,
  *          has_opted_for_offline_mode, lastEntitySyncTime (in service)
- *   secure storage: key, secret_key, auth_secret_key, offline_auth_secret_key,
+ *   secure storage: token, key, secret_key, auth_secret_key, offline_auth_secret_key,
  *          autoBackupPassword
  */
 import { Preferences } from '../storage/Preferences';
@@ -20,7 +20,6 @@ import { OfflineAuthenticatorDB } from '../storage/OfflineAuthenticatorDB';
 import { TimeOffset } from '../otp/TotpUtil';
 import { KeyAttributes, KeyGenResult } from '../models/KeyAttributes';
 import { Bip39 } from './Bip39';
-import { toError } from '../utils/Errors';
 
 /**
  * Upstream `kLegacyProductionEndpoint` (packages/configuration/lib/constants.dart:2).
@@ -83,12 +82,14 @@ export class Configuration {
   private credentialWrites: number = 0;
   private sessionExpired: boolean = false;
   private installing: boolean = false;
+  private passwordResetPending: boolean = false;
 
   assertRevision(revision: number): void {
     if (revision !== this.accountRevision || this.closing) { throw new Error('Account session changed'); }
   }
 
   isSessionExpired(): boolean { return this.sessionExpired || this.installing; }
+  needsPasswordReset(): boolean { return this.passwordResetPending; }
   hasLocalAccount(): boolean { return this.cachedKey !== undefined; }
   isAccountWorkAllowed(): boolean { return !this.closing && this.credentialWrites === 0 && !this.sessionExpired && !this.installing; }
 
@@ -163,8 +164,7 @@ export class Configuration {
         this.cachedKeyAttributes = attributes;
       } else {
         await Preferences.remove('encrypted_token');
-        if (token === undefined) { await Preferences.remove('token'); }
-        else { await Preferences.setString('token', token); }
+        await this.persistToken(token);
         this.cachedEncryptedToken = undefined;
         this.cachedToken = token;
       }
@@ -175,15 +175,19 @@ export class Configuration {
   /** A single storage lease installs all decrypted login material. Admission
    * opens only after durable keys, token and completion markers are written. */
   async installAccountKeys(revision: number, masterKey: Uint8Array, secretKey: Uint8Array,
-    token: string | undefined, attributes?: KeyAttributes): Promise<void> {
+    token: string | undefined, attributes?: KeyAttributes, canCommit?: () => boolean,
+    requirePasswordReset: boolean = false): Promise<void> {
     await this.withAccountStorage(revision, async () => {
+      if (canCommit !== undefined && !canCommit()) { throw new Error('Recovery cancelled'); }
       if (this.closing || token === undefined) { throw new Error('Login is incomplete'); }
+      if (requirePasswordReset) { await Preferences.setBool('password_reset_pending', true); }
       await SecureStore.set('key', CryptoUtil.bin2base64(masterKey));
       await SecureStore.set('secret_key', CryptoUtil.bin2base64(secretKey));
-      await Preferences.setString('token', token);
+      await this.persistToken(token);
       if (attributes !== undefined) { await Preferences.setString('key_attributes', attributes.toJson()); }
       await Preferences.setBool('session_expired', false);
       await Preferences.setBool('account_installing', false);
+      this.passwordResetPending = requirePasswordReset || this.passwordResetPending;
       this.cachedKey = masterKey;
       this.cachedSecretKey = secretKey;
       this.cachedToken = token;
@@ -235,8 +239,14 @@ export class Configuration {
     if (this.cachedEmail === '') {
       this.cachedEmail = undefined;
     }
-    const token = await Preferences.getStringOr('token', '');
-    this.cachedToken = token === '' ? undefined : token;
+    this.passwordResetPending = await Preferences.getBool('password_reset_pending');
+    this.cachedToken = await SecureStore.get('token');
+    const legacyToken = await Preferences.getString('token');
+    if (legacyToken !== undefined) {
+      const token = this.cachedToken ?? legacyToken;
+      await this.persistToken(token === '' ? undefined : token);
+      this.cachedToken = token === '' ? undefined : token;
+    }
     const encToken = await Preferences.getStringOr('encrypted_token', '');
     this.cachedEncryptedToken = encToken === '' ? undefined : encToken;
     const kaJson = await Preferences.getStringOr('key_attributes', '');
@@ -282,17 +292,33 @@ export class Configuration {
     }, true);
   }
 
+  async acceptVerifiedEmail(email: string, revision: number): Promise<void> {
+    await this.withAccountStorage(revision, async () => {
+      this.assertAccountWork(revision);
+      await Preferences.setString('email', email);
+      this.cachedEmail = email;
+    });
+  }
+
   getToken(): string | undefined {
     return this.cachedToken;
   }
 
+  private async persistToken(token: string | undefined): Promise<void> {
+    if (token === undefined) {
+      await SecureStore.delete('token');
+    } else {
+      await SecureStore.set('token', token);
+      if (await SecureStore.get('token') !== token) {
+        throw new Error('Session token could not be verified in secure storage');
+      }
+    }
+    await Preferences.remove('token');
+  }
+
   async setToken(token: string | undefined): Promise<void> {
     await this.writeAccount(async () => {
-      if (token === undefined) {
-        await Preferences.remove('token');
-      } else {
-        await Preferences.setString('token', token);
-      }
+      await this.persistToken(token);
       this.cachedToken = token;
     }, true);
   }
@@ -333,7 +359,10 @@ export class Configuration {
   }
 
   async setEndpoint(endpoint: string): Promise<void> {
-    if (this.hasLocalAccount() && this.getHttpEndpoint() !== endpoint) { throw new Error('请先安全退出当前账户'); }
+    if (this.getHttpEndpoint() === endpoint) { return; }
+    if (this.hasLocalAccount() || this.cachedToken || this.cachedEncryptedToken || this.installing || this.credentialWrites > 0) {
+      throw new Error('请先安全退出当前账户');
+    }
     await this.writeAccount(async () => {
       await Preferences.setString('endpoint', endpoint);
       this.cachedEndpoint = endpoint;
@@ -548,72 +577,119 @@ export class Configuration {
     return kek;
   }
 
+  async completePasswordUpdate(revision: number, attributes: KeyAttributes): Promise<void> {
+    await this.withAccountStorage(revision, async () => {
+      this.assertAccountWork(revision);
+      await Preferences.setString('key_attributes', attributes.toJson());
+      await Preferences.remove('password_reset_pending');
+      this.cachedKeyAttributes = attributes;
+      this.passwordResetPending = false;
+    });
+  }
+
+  async verifyCurrentPassword(password: string): Promise<void> {
+    const attributes = this.cachedKeyAttributes;
+    const masterKey = this.cachedKey;
+    const revision = this.accountRevision;
+    this.assertAccountWork(revision);
+    if (attributes === undefined || masterKey === undefined) { throw new Error('Account keys unavailable'); }
+    const passwordBytes = CryptoUtil.strToBin(password);
+    let kek: Uint8Array | undefined;
+    let candidate: Uint8Array | undefined;
+    try {
+      kek = await CryptoUtil.deriveKey(passwordBytes, CryptoUtil.base642bin(attributes.kekSalt),
+        attributes.memLimit, attributes.opsLimit);
+      this.assertAccountWork(revision);
+      candidate = CryptoUtil.decryptSync(CryptoUtil.base642bin(attributes.encryptedKey), kek,
+        CryptoUtil.base642bin(attributes.keyDecryptionNonce));
+      if (candidate.length !== masterKey.length) { throw new Error('Invalid password'); }
+      let difference = 0;
+      for (let i = 0; i < masterKey.length; i++) { difference |= candidate[i] ^ masterKey[i]; }
+      if (difference !== 0) { throw new Error('Invalid password'); }
+    } finally {
+      passwordBytes.fill(0);
+      kek?.fill(0);
+      candidate?.fill(0);
+    }
+  }
+
+  async getRecoveryMnemonic(): Promise<string> {
+    const attributes = this.cachedKeyAttributes;
+    const master = this.cachedKey;
+    if (attributes === undefined || master === undefined) { throw new Error('Account keys unavailable'); }
+    const revision = this.accountRevision;
+    this.assertAccountWork(revision);
+    const recoveryKey = CryptoUtil.decryptSync(
+      CryptoUtil.base642bin(attributes.recoveryKeyEncryptedWithMasterKey), master,
+      CryptoUtil.base642bin(attributes.recoveryKeyDecryptionNonce));
+    try {
+      const phrase = await Bip39.entropyToMnemonic(CryptoUtil.bin2hex(recoveryKey));
+      this.assertAccountWork(revision);
+      return phrase;
+    } finally {
+      recoveryKey.fill(0);
+    }
+  }
+
   /** New password attributes for an existing account (password change). */
   async getAttributesForNewPassword(password: string): Promise<[KeyAttributes, Uint8Array]> {
     const existing = this.getKeyAttributes();
-    if (existing === undefined) {
-      throw new Error('Key attributes missing');
+    const masterKey = this.getKey();
+    if (existing === undefined || masterKey === undefined) {
+      throw new Error('Account keys unavailable');
     }
-    const masterKey: Uint8Array = this.getKey() as Uint8Array;
     const kekSalt: Uint8Array = CryptoUtil.getSaltToDeriveKey();
-    const derivedKeyResult = await CryptoUtil.deriveSensitiveKey(CryptoUtil.strToBin(password), kekSalt);
-    const kek: Uint8Array = derivedKeyResult.key;
-    const loginKey: Uint8Array = await CryptoUtil.deriveLoginKey(kek);
-    const encryptedKeyData = CryptoUtil.encryptSync(masterKey, kek);
-    const updated = existing.copyWith(
-      CryptoUtil.bin2base64(kekSalt),
-      CryptoUtil.bin2base64(encryptedKeyData.encryptedData as Uint8Array),
-      CryptoUtil.bin2base64(encryptedKeyData.nonce as Uint8Array),
-      undefined, undefined, undefined,
-      derivedKeyResult.memLimit, derivedKeyResult.opsLimit,
-      undefined, undefined, undefined, undefined);
-    return [updated, loginKey];
+    const passwordBytes = CryptoUtil.strToBin(password);
+    let kek: Uint8Array | undefined;
+    try {
+      const derivedKeyResult = await CryptoUtil.deriveSensitiveKey(passwordBytes, kekSalt);
+      kek = derivedKeyResult.key;
+      const encryptedKeyData = CryptoUtil.encryptSync(masterKey, kek);
+      const updated = existing.copyWith(
+        CryptoUtil.bin2base64(kekSalt),
+        CryptoUtil.bin2base64(encryptedKeyData.encryptedData as Uint8Array),
+        CryptoUtil.bin2base64(encryptedKeyData.nonce as Uint8Array),
+        undefined, undefined, undefined,
+        derivedKeyResult.memLimit, derivedKeyResult.opsLimit,
+        undefined, undefined, undefined, undefined);
+      return [updated, await CryptoUtil.deriveLoginKey(kek)];
+    } finally { passwordBytes.fill(0); kek?.fill(0); }
   }
 
   /**
    * Account recovery with the recovery key (hex or 24-word BIP39 mnemonic) —
    * mirror of upstream BaseConfiguration.recover.
    */
-  async recover(recoveryKeyInput: string): Promise<void> {
+  async recover(recoveryKeyInput: string, canCommit?: () => boolean): Promise<void> {
     const revision = this.accountRevision;
-    const MNEMONIC_WORD_COUNT: number = 24;
-    let recoveryKeyHex: string = recoveryKeyInput;
-    if (recoveryKeyHex.includes(' ')) {
-      const split: string[] = recoveryKeyHex.split(' ');
-      if (split.length !== MNEMONIC_WORD_COUNT) {
-        let extraSpaceHint: string = '';
-        for (let i = 0; i < split.length; i++) {
-          if (split[i].length === 0) {
-            extraSpaceHint = `\n\nExtra space after word at position ${i}`;
-            break;
-          }
-        }
-        throw new Error(
-          `\nRecovery code should have ${MNEMONIC_WORD_COUNT} words, ` +
-          `found ${split.length} words instead.${extraSpaceHint}`);
-      }
-      recoveryKeyHex = await Bip39.mnemonicToEntropy(recoveryKeyHex);
-    }
+    this.assertRevision(revision);
+    // Snapshot the account before asynchronous mnemonic validation.
     const keyAttributes = this.getKeyAttributes();
     const encryptedToken = this.getEncryptedToken();
     if (keyAttributes === undefined || encryptedToken === undefined) {
       throw new Error('Key attributes not set');
     }
-    let masterKey: Uint8Array;
+    const recoveryKeyHex: string = await Bip39.recoveryKeyToHex(recoveryKeyInput);
+    this.assertRevision(revision);
+    if (canCommit !== undefined && !canCommit()) { throw new Error('Recovery cancelled'); }
+    const recoveryKey: Uint8Array = CryptoUtil.hex2bin(recoveryKeyHex);
     try {
-      masterKey = CryptoUtil.decryptSync(
+      const masterKey: Uint8Array = CryptoUtil.decryptSync(
         CryptoUtil.base642bin(keyAttributes.masterKeyEncryptedWithRecoveryKey),
-        CryptoUtil.hex2bin(recoveryKeyHex),
+        recoveryKey,
         CryptoUtil.base642bin(keyAttributes.masterKeyDecryptionNonce));
-    } catch (e) {
-      throw toError(e);
+      const secretKey: Uint8Array = CryptoUtil.decryptSync(
+        CryptoUtil.base642bin(keyAttributes.encryptedSecretKey), masterKey,
+        CryptoUtil.base642bin(keyAttributes.secretKeyDecryptionNonce));
+      const token: Uint8Array = CryptoUtil.openSealSync(
+        CryptoUtil.base642bin(encryptedToken), CryptoUtil.base642bin(keyAttributes.publicKey), secretKey);
+      // Validate every ciphertext before entering the existing serialized install.
+      // Recheck page lifetime INSIDE that lease: it may have waited behind storage.
+      await this.installAccountKeys(revision, masterKey, secretKey,
+        CryptoUtil.bin2base64(token, true), undefined, canCommit, true);
+    } finally {
+      recoveryKey.fill(0);
     }
-    const secretKey: Uint8Array = CryptoUtil.decryptSync(
-      CryptoUtil.base642bin(keyAttributes.encryptedSecretKey), masterKey,
-      CryptoUtil.base642bin(keyAttributes.secretKeyDecryptionNonce));
-    const token: Uint8Array = CryptoUtil.openSealSync(
-      CryptoUtil.base642bin(encryptedToken), CryptoUtil.base642bin(keyAttributes.publicKey), secretKey);
-    await this.installAccountKeys(revision, masterKey, secretKey, CryptoUtil.bin2base64(token, true));
   }
 
   /**
@@ -631,6 +707,7 @@ export class Configuration {
         if (!this.closing) { throw new Error('Logout lease is no longer active'); }
         await this.assertNoPendingOnlineData();
         await Preferences.clear();
+        await SecureStore.delete('token');
         await SecureStore.delete('key');
         await SecureStore.delete('secret_key');
         await SecureStore.delete('auth_secret_key');
@@ -646,6 +723,7 @@ export class Configuration {
         this.cachedEndpoint = undefined;
         this.sessionExpired = false;
         this.installing = false;
+        this.passwordResetPending = false;
         TimeOffset.setOffset(0);
         EventBus.fire(Events.SIGNED_OUT, null);
       });

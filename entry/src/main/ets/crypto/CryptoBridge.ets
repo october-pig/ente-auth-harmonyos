@@ -22,6 +22,10 @@ export class NativeCryptoError extends Error {
 
 export class CryptoBridge {
   /** 32-byte random key. */
+  static openAuthenticatorKey(password: Uint8Array, salt: Uint8Array): Uint8Array {
+    return entecrypto.openAuthenticatorKey(password, salt) as Uint8Array;
+  }
+
   static generateKey(): Uint8Array {
     return entecrypto.generateKey() as Uint8Array;
   }

@@ -12,7 +12,8 @@
   },
   "scripts": {
     "test": "node prepare.mjs && node --experimental-transform-types --no-warnings --import ./register.mjs run.mjs",
-    "check:arkts": "node check-arkts.mjs"
+    "check:arkts": "node check-arkts.mjs",
+    "test:recovery": "node prepare.mjs && node --experimental-transform-types --no-warnings --import ./register.mjs run.mjs 25_bip39 && node --experimental-transform-types --no-warnings --import ./register.mjs run.mjs 26_recovery"
   },
   "devDependencies": {
     "typescript": "4.9.5"

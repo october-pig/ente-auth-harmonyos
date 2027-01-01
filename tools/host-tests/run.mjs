@@ -14,7 +14,9 @@ import { allSuites } from './framework.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TESTS = join(HERE, 'tests');
 
-const files = readdirSync(TESTS).filter((f) => f.endsWith('.test.mjs')).sort();
+const filter = process.argv[2];
+const files = readdirSync(TESTS).filter((f) => f.endsWith('.test.mjs') && (!filter || f.includes(filter))).sort();
+if (files.length === 0) throw new Error('No test files matched');
 for (const f of files) {
   await import(pathToFileURL(join(TESTS, f)).href);
 }

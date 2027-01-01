@@ -13,6 +13,8 @@
     "installationFree": false,
     "pages": "$profile:main_pages",
     "requestPermissions": [
+      { "name": "ohos.permission.FILE_ACCESS_PERSIST" },
+      { "name": "ohos.permission.ACCESS_BIOMETRIC" },
       {
         // Required by @kit.NetworkKit (http.createHttp) for Ente account login
         // and authenticator sync. system_grant / normal, since API 9.
@@ -44,6 +46,11 @@
             "actions": [
               "ohos.want.action.home"
             ]
+          },
+          {
+            "entities": ["entity.system.browsable"],
+            "actions": ["ohos.want.action.viewData"],
+            "uris": [{ "scheme": "enteauth", "host": "passkey" }]
           }
         ]
       }

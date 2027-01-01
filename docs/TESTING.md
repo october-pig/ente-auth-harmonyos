@@ -19,7 +19,24 @@ not accounts. `tools/host-tests/gen-fixtures.mjs` documents their generation.
 Randomized encryption fixtures are checked by decryption where appropriate.
 Do not replace these with real exports or QR data.
 
-## Preparation evidence — 2026-09-29
+## Development branch checks
+
+A fresh checkout with the proposed source changes passed 639 host tests in
+102 suites across 26 files. Syntax and import checks passed for 63 files.
+The ArkTS build covered 22 declarative UI files and produced an unsigned release
+HAP for arm64-v8a and x86_64. The separate DevEco checks still report three
+navigation/resource errors and eight lint errors in `EntitiesTable.ets`.
+
+The host suite checks English BIP39 vectors, recovery state, import formats,
+backup I/O, tag filters, website metadata, icon consent and watch compatibility.
+Run `npm run test:recovery --prefix tools/host-tests` for the focused recovery tests.
+
+A separate API 26 emulator build with synthetic offline entries exercised
+launcher icon switching, website icon opt-in and fallback, and watch omissions.
+Wear Engine returned a service error. No connected watch or live account was
+verified in that run.
+
+## v0.1.0-alpha preparation evidence — 2026-09-29
 
 The public source tree is verified independently with freshly installed project
 and host dependencies; no private checkout dependencies or build outputs are copied.
@@ -43,11 +60,9 @@ or universal installation claim is made.
 
 ## Known coverage gaps
 
-The BIP39 wordlist is empty placeholder data; 24-word recovery is unsupported,
-despite recovery-related code existing. The current suite does not establish
-mnemonic recovery correctness. Hexadecimal recovery and account creation need
-dedicated device coverage. UI rendering, keyboard behavior, responsiveness,
-tablets/2-in-1 and signing on another person's device require human/device checks.
+Host results do not verify complete recovery on a real account, external
+passkey completion, hardware biometrics or account deletion. Signing, keyboard
+behavior and tablet layouts also require device checks.
 
 For SDK checks and native builds, use [BUILDING.md](BUILDING.md), then run Studio
 tests explicitly where appropriate. Preserve the distinction between compiling

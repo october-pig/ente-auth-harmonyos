@@ -19,7 +19,7 @@ import { AuthenticatorService } from '../services/AuthenticatorService';
 import { isValidEmail } from '../utils/Clipboard';
 import { Events, EventBus } from '../events/EventBus';
 
-const MILD_STRENGTH_THRESHOLD: number = 0.4;
+export const MILD_STRENGTH_THRESHOLD: number = 0.4;
 
 /** Simple password strength estimator (0..1) mirroring the upstream library's spirit. */
 export function estimatePasswordStrength(password: string): number {
@@ -81,6 +81,7 @@ export struct OnboardingPage {
           .onClick(() => {
             Router.push('login-email', new LoginModeParam(true));
           })
+        Button(S.serverEndpoint()).onClick(() => { Router.push('endpoint', undefined); })
         Text(S.useOffline())
           .fontSize(15)
           .fontColor($r('app.color.accent'))
@@ -285,7 +286,7 @@ export struct OtpEntryPage {
       const response = await UserService.verifyEmail(this.email, this.code.trim(),
         Configuration.instance.isLoggedIn() ? undefined : 'auth:');
       if (response.passkeySessionID.length > 0) {
-        Toast.show(S.passkeyNotSupported());
+        Router.push('passkey-login', response);
         return;
       }
       if (response.twoFactorSessionID.length > 0) {
@@ -390,17 +391,27 @@ export struct RecoveryKeyPage {
   @State busy: boolean = false;
   private result: KeyGenResult | undefined = undefined;
   private revision: number = -1;
+  private appearance: number = 0;
 
   aboutToAppear(): void {
+    const appearance: number = ++this.appearance;
     const param = Router.currentParam() as KeyGenResultParam | undefined;
     if (param !== undefined) {
       this.result = param.result;
       this.revision = param.revision;
       Bip39.entropyToMnemonic(this.result.recoveryKey).then((m) => {
+        if (appearance !== this.appearance || this.revision !== Configuration.instance.getAccountRevision()) { return; }
         this.mnemonic = m;
         this.ready = true;
+      }).catch(() => {
+        if (appearance === this.appearance) { Toast.show(S.somethingWentWrong()); }
       });
     }
+  }
+
+  aboutToDisappear(): void {
+    this.appearance++;
+    this.result = undefined;
   }
 
   build() {
@@ -456,16 +467,22 @@ export struct RecoveryKeyPage {
       return;
     }
     this.busy = true;
+    const appearance: number = this.appearance;
     try {
       const config = Configuration.instance;
       await UserService.setAttributes(this.result, config, this.revision);
+      if (appearance !== this.appearance) { return; }
+      config.assertRevision(this.revision);
+      this.mnemonic = '';
+      this.result = undefined;
       EventBus.fire(Events.SIGNED_IN, null);
       AuthenticatorService.instance.onlineSync();
       Router.goToAuthenticatedRoot();
     } catch (e) {
+      if (appearance !== this.appearance) { return; }
       Toast.show((e as Error).message);
     } finally {
-      this.busy = false;
+      if (appearance === this.appearance) { this.busy = false; }
     }
   }
 }
@@ -568,10 +585,19 @@ export struct PasswordReentryPage {
 export struct RecoverAccountPage {
   @State recoveryKey: string = '';
   @State busy: boolean = false;
+  private appearance: number = 0;
+
+  aboutToAppear(): void { this.appearance++; }
+
+  aboutToDisappear(): void {
+    this.appearance++;
+  }
 
   build() {
     Column() {
       TopBarSimple({ title: S.recoverAccount(), onBack: () => {
+        this.appearance++;
+        this.recoveryKey = '';
         Router.back();
       }})
       Column() {
@@ -581,6 +607,7 @@ export struct RecoverAccountPage {
           .textAlign(TextAlign.Center)
         TextArea({ text: this.recoveryKey, placeholder: S.recoveryKeyTitle() })
           .height(120)
+          .enabled(!this.busy)
           .margin({ top: 16 })
           .onChange((v: string) => {
             this.recoveryKey = v;
@@ -601,24 +628,24 @@ export struct RecoverAccountPage {
       return;
     }
     this.busy = true;
+    const appearance: number = this.appearance;
+    const revision: number = Configuration.instance.getAccountRevision();
+    const input: string = this.recoveryKey;
+    this.recoveryKey = '';
     try {
-      await Configuration.instance.recover(this.recoveryKey);
-      EventBus.fire(Events.SIGNED_IN, null);
-      AuthenticatorService.instance.onlineSync();
+      await Configuration.instance.recover(input, () => this.appearance === appearance);
+      if (appearance !== this.appearance) { return; }
+      Configuration.instance.assertRevision(revision);
       Router.goToAuthenticatedRoot();
     } catch (e) {
-      const msg = (e as Error).message;
-      let shown: string = S.incorrectRecoveryKeyMessage();
-      if (msg.includes('words')) {
-        shown = msg;
-      }
+      if (appearance !== this.appearance || revision !== Configuration.instance.getAccountRevision()) { return; }
       promptAction.showDialog({
         title: S.incorrectRecoveryKey(),
-        message: shown,
+        message: S.incorrectRecoveryKeyMessage(),
         buttons: [{ text: S.ok(), color: $r('app.color.accent') }],
       });
     } finally {
-      this.busy = false;
+      if (appearance === this.appearance) { this.busy = false; }
     }
   }
 }
@@ -794,9 +821,7 @@ async function completePasswordLogin(email: string, password: string, attrs: Srp
   // covered by the host tests rather than re-derived here.
   const step: PostLoginStep = UserService.postLoginStep(response);
   if (step === PostLoginStep.passkey) {
-    // Passkey remains PARTIAL in this port. Explicit and user-visible —
-    // never a silent bypass, and never a silent discard of the session.
-    Toast.show(S.passkeyNotSupported());
+    Router.push('passkey-login', response);
     return;
   }
   if (step === PostLoginStep.twoFactor) {

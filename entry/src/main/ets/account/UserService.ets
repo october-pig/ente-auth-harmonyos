@@ -86,7 +86,7 @@ export class LoginResponse {
  * tests can execute it, instead of being re-derived inside a page.
  */
 export enum PostLoginStep {
-  /** Passkey verification — still PARTIAL in this port; never a silent bypass. */
+  /** Passkey verification via the Ente Accounts browser flow. */
   passkey = 0,
   /** TOTP two-factor — route to the 2FA page with the session id. */
   twoFactor = 1,
@@ -313,6 +313,17 @@ export class UserService {
    * and omitted `keyAttributes`, so `saveLoginResponse` cleared the account's
    * key attributes on a SUCCESSFUL 2FA login (finding B).
    */
+  static async pollPasskey(sessionID: string, revision: number): Promise<LoginResponse | undefined> {
+    const config = Configuration.instance;
+    config.assertRevision(revision);
+    const session = new HttpSession(config.getHttpEndpoint(), undefined);
+    const result = await HttpClient.get('/users/two-factor/passkeys/get-token?sessionID=' + encodeURIComponent(sessionID), session);
+    config.assertRevision(revision);
+    if (result.statusCode === 400) { return undefined; }
+    if (result.statusCode !== 200) { throw new Error('Passkey session unavailable'); }
+    return UserService.parseLoginResponse(result, revision);
+  }
+
   static async verifyTwoFactor(sessionID: string, code: string): Promise<LoginResponse> {
     const revision = Configuration.instance.getAccountRevision();
     Configuration.instance.assertRevision(revision);
@@ -453,6 +464,36 @@ export class UserService {
     }
   }
 
+  private static passwordUpdateInFlight: boolean = false;
+
+  static async changePassword(password: string, logOutOtherDevices: boolean,
+    currentPassword?: string): Promise<void> {
+    if (UserService.passwordUpdateInFlight) { throw new Error('Password update already in progress'); }
+    const config = Configuration.instance;
+    const revision = config.getAccountRevision();
+    const session = new HttpSession(config.getHttpEndpoint(), config.getToken());
+    config.assertAccountWork(revision);
+    UserService.passwordUpdateInFlight = true;
+    let loginKey: Uint8Array | undefined;
+    try {
+      if (!config.needsPasswordReset()) {
+        if (currentPassword === undefined) { throw new Error('Current password required'); }
+        await config.verifyCurrentPassword(currentPassword);
+      }
+      config.assertAccountWork(revision);
+      const replacement = await config.getAttributesForNewPassword(password);
+      const attributes = replacement[0];
+      loginKey = replacement[1];
+      const request = new SetKeysRequest(attributes.kekSalt, attributes.encryptedKey,
+        attributes.keyDecryptionNonce, attributes.memLimit, attributes.opsLimit);
+      await UserService.registerOrUpdateSrp(loginKey, request, logOutOtherDevices, revision, session);
+      await config.completePasswordUpdate(revision, attributes);
+    } finally {
+      loginKey?.fill(0);
+      UserService.passwordUpdateInFlight = false;
+    }
+  }
+
   /** POST /users/srp/setup + complete (signup) or update (password change). */
   static async registerOrUpdateSrp(loginKey: Uint8Array, setKeysRequest?: SetKeysRequest,
     logOutOtherDevices: boolean = false, expectedRevision?: number, boundSession?: HttpSession): Promise<void> {
@@ -512,9 +553,21 @@ export class UserService {
         'logOutOtherDevices': logOutOtherDevices,
       };
       const update = await HttpClient.post('/users/srp/update', updateBody, session);
-      if (update.statusCode !== 200) {
-        throw new Error('register-srp action failed');
+      if (update.statusCode !== 200) { throw new Error('register-srp action failed'); }
+      const response = update.body as Record<string, Object>;
+      if (response['setupID'] !== setupID || typeof response['srpM2'] !== 'string') {
+        throw new Error('Invalid password update confirmation');
       }
+      const proof = CryptoUtil.base642bin(response['srpM2'] as string);
+      // Ente go-srp getM2(A, M1, K), with K = SHA256(padded shared secret).
+      const sessionKey = await Srp.sha256([Srp.getPadded(S, 512)]);
+      const expected = await Srp.sha256([Srp.getPadded(creds.A, 512), Srp.getPadded(M1, 32), sessionKey]);
+      sessionKey.fill(0);
+      if (proof.length !== expected.length) { throw new Error('Invalid SRP server proof'); }
+      let difference = 0;
+      for (let i = 0; i < proof.length; i++) { difference |= proof[i] ^ expected[i]; }
+      if (difference !== 0) { throw new Error('Invalid SRP server proof'); }
+      config.assertAccountWork(revision);
     }
   }
 

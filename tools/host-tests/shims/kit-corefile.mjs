@@ -11,6 +11,12 @@ export const picker = {
   },
 };
 export const fileIo = {
+  open: deviceOnly('fileIo.open'),
+  read: deviceOnly('fileIo.read'),
+  write: deviceOnly('fileIo.write'),
+  stat: deviceOnly('fileIo.stat'),
+  fsync: deviceOnly('fileIo.fsync'),
+  close: deviceOnly('fileIo.close'),
   openSync: deviceOnly('fileIo.openSync'),
   readSync: deviceOnly('fileIo.readSync'),
   writeSync: deviceOnly('fileIo.writeSync'),
@@ -20,3 +26,6 @@ export const fileIo = {
 export class BackupExtensionAbility {}
 export class BundleVersion {}
 export default { picker, fileIo, BackupExtensionAbility, BundleVersion };
+// Populated only by tests that inject a document provider.
+export const fileUri = { FileUri: deviceOnly('fileUri.FileUri') };
+export const fileShare = {};

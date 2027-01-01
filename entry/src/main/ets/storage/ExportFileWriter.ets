@@ -1,25 +1,29 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
 
-/** SDK fs.writeSync returns actual bytes written; omitted length means full buffer.
+/** SDK fs.write returns actual bytes written; omitted length means full buffer.
  * Own the descriptor here so every successful open is paired with a close.
  */
 export class ExportFileWriter {
-  static write(uri: string, bytes: Uint8Array): void {
-    const file = fs.openSync(uri, fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+  static async write(uri: string, bytes: Uint8Array): Promise<void> {
+    const file = await fs.open(uri, fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+    await ExportFileWriter.finish(file, bytes);
+  }
+
+  static async finish(file: fs.File, bytes: Uint8Array): Promise<void> {
     try {
       let offset: number = 0;
       while (offset < bytes.length) {
         // slice creates an exact-size buffer (including byteOffset/subarray inputs).
         const chunk = bytes.slice(offset, Math.min(bytes.length, offset + (1 << 20)));
-        const written = fs.writeSync(file.fd, chunk.buffer as ArrayBuffer);
+        const written = await fs.write(file.fd, chunk.buffer as ArrayBuffer);
         if (!Number.isInteger(written) || written <= 0 || written > chunk.length) {
           throw new Error('Export file write made no valid progress');
         }
         offset += written;
       }
-      fs.fsyncSync(file.fd);
+      await fs.fsync(file.fd);
     } finally {
-      fs.closeSync(file);
+      await fs.close(file);
     }
   }
 }

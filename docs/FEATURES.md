@@ -1,30 +1,20 @@
 # Feature status
 
-Status reflects this Alpha source, not all capabilities of official Ente Auth.
-Working means implemented, with the evidence limits in [TESTING.md](TESTING.md).
+This matrix covers the development branch. For the earlier download, see
+[release notes](RELEASE_NOTES.md). See [TESTING.md](TESTING.md) for verification limits.
 
 | Area | Status | Scope / limitation |
 | --- | --- | --- |
-| Native Home / Login / Settings | Working | HDS navigation, search, tags, pinning, trash, busy login feedback; secondary pages still need polish |
-| Ente account / session | Working | Password/SRP, email-code fallback, supported 2FA, persistent session and expiry/logout handling; passkey completion excluded |
-| TOTP / HOTP | Working | Calculation and supported code flows; host vectors cover algorithms, not every provider/device |
-| Online synchronization | Working | Remote differences plus pending local writes; account-revision guarded |
-| Offline mode | Working | Local encrypted storage; no account required |
-| Offline-to-online migration | Working | Reconciliation, retry states and evidence-based source cleanup |
-| QR / manual entry | Working | ScanKit paths and otpauth input; device capabilities vary |
-| Import | Partial | Plain otpauth / Ente JSON, encrypted Ente export, Google migration, Bitwarden, LastPass and Raivo parsers; 2FAS, Aegis, andOTP, Proton and OTP Auth deferred |
-| Export | Working | Plain/encrypted Ente export and supported selection flows; protect plaintext exports |
-| Language | Partial | Chinese base and English resources; remaining strings need localization; selector planned |
-| Theme | Partial | System-aware light/dark resources; in-app override and secondary-page consistency planned |
-| Hide codes | Working | Persistent setting updates visible cards; not an app lock |
-| App lock / biometrics | Planned | No enforced UI lock or biometric unlock; HUKS key protection is a separate mechanism |
-| Passkeys | Planned | Challenge completion unsupported; app explains the limitation |
-| Account recovery | Partial | BIP39 wordlist contains empty placeholders, so 24-word recovery does not work. Hexadecimal recovery exists but is not device-verified. Do not rely on this port as your only recovery path. |
-| Automated local backups | Planned | Settings placeholder; manual export available |
-| Account/security management | Planned | Change email/password, view recovery key, delete account, manage active sessions and email-verification settings are deferred rows |
-| Tablets / 2-in-1 | Partial | Manifest permits these types; no device acceptance evidence |
-
-Account creation lacks the same real-account coverage as ordinary login/sync.
-The passing host suite does not establish mnemonic recovery support. Password derivation may
-still block UI animation. No background polling or instant cross-device push
-guarantee is made.
+| Home and settings | Implemented | Search, pinned entries, tag ordering, untagged filter, trash, support and about |
+| Account and security | Implemented | Password/SRP and email login, email verification, session controls, email/password changes, recovery key display and account deletion. Live changes need additional verification. |
+| Passkeys | Partial | Browser handoff and challenge polling. Live completion still needs testing. |
+| TOTP and HOTP | Implemented | Manual entry, scanning and code generation. Selected entries support QR or timed sharing. |
+| Sync and offline mode | Implemented | Pending writes, encrypted local storage and guarded offline migration |
+| Import and export | Implemented | Ente, otpauth, Google migration, Bitwarden, LastPass, Raivo, 2FAS, Aegis, andOTP, Proton Authenticator, OTP Auth and Open Authenticator import paths. Protect plaintext exports. |
+| Local backups | Implemented | Manual and daily encrypted backups, five-file rotation. Folder options depend on device support. |
+| Appearance | Implemented | Chinese and English, theme selection, compact view, icon size and optional website icons. Alternate launcher icons require API 26 support. |
+| App lock | Implemented | PIN, password or supported device authentication and background timeout. Hiding codes is separate. |
+| Account recovery | Partial | Hex and 24-word parsing with host tests. End-to-end recovery needs device and account validation. Keep another recovery path. |
+| Websites | Partial | Edit linked sites, search Home and copy matches manually. No systemwide OTP autofill. |
+| Watches | Partial | Local compatibility check and Wear Engine discovery. No companion app or account transfer. |
+| Tablets and 2-in-1 | Partial | Manifest support without device acceptance evidence |

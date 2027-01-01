@@ -158,3 +158,6 @@ export const util = {
 };
 
 export default util;
+
+// TEST MODEL ASSUMPTION: URL hostname normalization follows WHATWG for these host fixtures.
+export const url = { URL: globalThis.URL };

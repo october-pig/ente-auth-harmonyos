@@ -25,6 +25,7 @@ export class Code {
   static readonly steamDigits: number = 5;
   static readonly defaultPeriod: number = 30;
 
+  createdAt: number = 0;
   generatedID: number | undefined;
   account: string;
   issuer: string;
@@ -110,9 +111,11 @@ export class Code {
     if (updatedType === OtpType.hotp) {
       raw = raw + `&counter=${updatedCounter}`;
     }
-    return new Code(updateAccount, updateIssuer, updatedDigits, updatePeriod,
+    const updated = new Code(updateAccount, updateIssuer, updatedDigits, updatePeriod,
       updatedSecret, updatedAlgo, updatedType, updatedCounter, raw,
       this.generatedID, updatedDisplay, this.err);
+    updated.createdAt = this.createdAt;
+    return updated;
   }
 
   static fromAccountAndSecret(type: OtpType, account: string, issuer: string,

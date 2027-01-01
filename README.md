@@ -6,9 +6,9 @@ Native ArkTS / ArkUI HarmonyOS port of the open-source Ente Auth client.
 
 **Unofficial community port. Not affiliated with or endorsed by Ente.**
 
-**Alpha / Work in Progress — v0.1.0-alpha.** Core flows work, but this port does
-not yet provide every feature of official Ente Auth. Keep a verified backup and
-your account recovery information before trying it with important accounts.
+**Alpha development branch.** This page describes `main`. The downloadable
+[v0.1.0-alpha build](docs/RELEASE_NOTES.md) predates these updates. Keep a
+verified backup and recovery information before trying the app with important accounts.
 
 ## Screenshots
 
@@ -17,19 +17,13 @@ screenshots are included in this source distribution.
 
 ## Features and limitations
 
-- Native Home, combined login and pushed Settings pages, search, tags, pinning
-  and trash; readable OTP cards and system-aware light/dark surfaces.
-- Ente login/session, online synchronization, offline storage and guarded
-  offline-to-online migration.
-- TOTP/HOTP support, manual entry, QR scanning and selected import/export formats.
-- Chinese and English resources; localization and secondary-page styling remain
-  incomplete. Language and theme rows do **not** yet offer in-app selection.
-- App lock/biometric unlock, passkey completion, automated local backups and
-  several account/security settings are deferred. Visible placeholders do not
-  enable these features.
-- **24-word recovery is unavailable:** the current BIP39 wordlist is incomplete.
-  The hexadecimal recovery path exists but is not device-verified. Do not rely
-  on this Alpha port as your only recovery method.
+- Search, tag ordering, pinning, trash, QR sharing and time-limited code links.
+- Ente sessions, online sync, encrypted offline storage and offline-to-online migration.
+- TOTP/HOTP, multi-frame QR import, additional authenticator formats and encrypted local backups.
+- Language and theme selection, optional website icons and alternate launcher icons on supported API 26 devices.
+- App lock, account settings and passkey handoff. Device authentication and live passkey completion still need hardware testing.
+- Link websites to codes and copy matches manually. Watch checks show compatibility. Systemwide OTP autofill and watch sync remain unavailable.
+- **Recovery warning.** The source includes the English BIP39 wordlist and 24-word parsing. End-to-end recovery needs further device and account verification. Do not rely on this Alpha client as your only recovery method.
 
 See the [feature matrix](docs/FEATURES.md) and [verification scope](docs/TESTING.md).
 Tablet/2-in-1 layouts and arbitrary third-party devices are not verified.
@@ -78,10 +72,9 @@ described separately in [TESTING.md](docs/TESTING.md).
 
 ## Upstream and license
 
-Derivative of [official Ente](https://github.com/ente-io/ente), pinned to
-[`3cc9103a3126de07f79a4465cf0b9922903de54b`](https://github.com/ente-io/ente/tree/3cc9103a3126de07f79a4465cf0b9922903de54b).
-This port does not track the latest upstream automatically. The canonical Ente
-Auth icon is retained unchanged; its use does not imply Ente endorsement.
+Based on [Ente at 3cc9103](https://github.com/ente/ente/tree/3cc9103a3126de07f79a4465cf0b9922903de54b)
+with selected changes from Auth v4.4.27 and v4.4.28-beta. This port does not
+track upstream automatically. Use of Ente artwork does not imply endorsement.
 
 Distributed under [AGPL-3.0](LICENSE). Third-party notices and source origins are
 listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); retain them when

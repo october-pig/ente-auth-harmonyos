@@ -46,6 +46,8 @@ export interface RootNavigationHost {
   showOnboardingRoot(): void;
 
   showSessionRecoveryRoot(): void;
+
+  showPasswordResetRoot?(): void;
 }
 
 export class Router {
@@ -113,6 +115,11 @@ export class Router {
     }
   }
 
+  static currentName(): string | undefined {
+    const names = Router.stack?.getAllPathName();
+    return names && names.length > 0 ? names[names.length - 1] : undefined;
+  }
+
   /**
    * The parameter of the topmost pushed destination, read from the real stack.
    *
@@ -142,6 +149,10 @@ export class Router {
   static goToAuthenticatedRoot(): void {
     if (Configuration.instance.isSessionExpired()) { Router.goToSessionRecoveryRoot(); return; }
     Router.clearStack();
+    if (Configuration.instance.needsPasswordReset()) {
+      Router.rootHost?.showPasswordResetRoot?.();
+      return;
+    }
     if (Router.rootHost !== undefined) {
       Router.rootHost.showAuthenticatedRoot();
     }
@@ -202,15 +213,9 @@ export class ReorderLauncher {
   }
 }
 
-export class ShareLauncher {
-  launch(code: Code): void {
-    Router.push('share', code);
-  }
-}
-
 export class QrLauncher {
   launch(code: Code): void {
-    Router.push('qr', code);
+    Router.push('qr', new CodeParam(code));
   }
 }
 

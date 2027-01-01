@@ -92,7 +92,7 @@ export class AuthenticatorService {
         const decryptedValue: Uint8Array = await CryptoUtil.decryptData(
           CryptoUtil.base642bin(e.encryptedData), key, CryptoUtil.base642bin(e.header));
         const hasSynced: boolean = !(e.id === undefined || e.shouldSync);
-        entities.push(new EntityResult(e.generatedID, Utf8Decode(decryptedValue), hasSynced));
+        entities.push(new EntityResult(e.generatedID, Utf8Decode(decryptedValue), hasSynced, e.createdAt));
       } catch (err) {
         failures++;
       }

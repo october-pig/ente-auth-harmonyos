@@ -1,4 +1,5 @@
 // Execute production filtering/state methods. No claim about ArkUI rendering.
+import { matchesTag } from '../gen/entry/src/main/ets/services/TagOrder.ts';
 import { stripTypeScriptTypes } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -20,7 +21,7 @@ function method(name) {
 }
 function harness() {
   const state = {
-    searchText: '', selectedTag: '', isTrashOpen: false, filteredCodes: [],
+    searchText: '', selectedTag: '', untagged: false, isTrashOpen: false, filteredCodes: [],
     selectedKeys: [], isSelectionMode: false,
     allCodes: [
       { issuer: 'Alpha', account: '', note: '', hasError: false, isTrashed: false, display: { tags: ['work'] } },
@@ -30,7 +31,7 @@ function harness() {
     sortCodes: codes => codes,
   };
   for (const name of ['applyFiltering', 'hasTrashedCodes', 'clearSelection']) {
-    state[name] = new Function(method(name) + `; return ${name};`)().bind(state);
+    state[name] = new Function('matchesTag', method(name) + `; return ${name};`)(matchesTag).bind(state);
   }
   // Bind lazily so the baseline still exercises filtering, independent of the
   // new empty-trash recovery method's existence.
@@ -38,6 +39,16 @@ function harness() {
   return state;
 }
 describe('Permanent Home search and conditional trash scope', () => {
+  it('searches linked sites case-insensitively within the current tag and trash scope', () => {
+    const s = harness();
+    for (const code of s.allCodes.slice(1)) code.display.websites = ['example.org'];
+    s.searchText = 'EXAMPLE.ORG'; s.applyFiltering();
+    assertEquals(s.filteredCodes.map(c => c.issuer), ['Beta']);
+    s.selectedTag = 'work'; s.applyFiltering();
+    assertEquals(s.filteredCodes, []);
+    s.isTrashOpen = true; s.applyFiltering();
+    assertEquals(s.filteredCodes.map(c => c.issuer), ['Trashed']);
+  });
   it('typing filters immediately without any search visibility flag or toolbar request', () => {
     const s = harness();
     s.searchText = 'Alpha'; s.applyFiltering();
@@ -45,6 +56,15 @@ describe('Permanent Home search and conditional trash scope', () => {
     assertEquals(s.filteredCodes[0].issuer, 'Alpha');
     s.searchText = 'no match'; s.applyFiltering();
     assertEquals(s.filteredCodes.length, 0);
+  });
+  it('untagged excludes named, trashed and unreadable entries with or without a query', () => {
+    const s = harness();
+    s.allCodes.push({ hasError: true });
+    s.untagged = true;
+    for (const query of ['', 'a', 'Bet']) {
+      s.searchText = query; s.applyFiltering();
+      assertEquals(s.filteredCodes.map(c => c.issuer), ['Beta']);
+    }
   });
   it('native clear restores the current tag or trash scope', () => {
     const s = harness();

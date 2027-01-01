@@ -101,9 +101,9 @@ describe('Native combined login presentation — executable production orchestra
     assertEquals(h.routes[0][1].sessionID, 'synthetic-session');
     assert(!h.calls.some(c => c[0] === 'save'));
   });
-  it('passkey remains explicitly unsupported, without bypassing it', async () => {
+  it('passkey opens its verification page without installing credentials', async () => {
     const h = harness({ step: 'passkey' }); await h.submit();
-    assertEquals(h.messages, ['passkeyNotSupported']); assertEquals(h.routes, []);
+    assertEquals(h.messages, []); assertEquals(h.routes[0][0], 'passkey-login');
     assert(!h.calls.some(c => c[0] === 'save'));
   });
   it('invalid email does not persist or send requests', async () => {

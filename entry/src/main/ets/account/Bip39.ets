@@ -10,8 +10,6 @@ import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { BIP39_ENGLISH_WORDS } from './Bip39Words';
 
 export class Bip39 {
-  static readonly isValid: boolean = true;
-
   /** Entropy (hex string) → mnemonic phrase (space separated). */
   static async entropyToMnemonic(entropyHex: string): Promise<string> {
     const entropy: Uint8Array = Bip39.hexToBytes(entropyHex);
@@ -25,7 +23,7 @@ export class Bip39 {
     for (let i = 0; i < entropy.length; i++) {
       Bip39.pushBits(bits, entropy[i], 8);
     }
-    Bip39.pushBits(bits, digest[0], cs);
+    Bip39.pushBits(bits, digest[0] >> (8 - cs), cs);
     const words: string[] = [];
     for (let i = 0; i < bits.length; i += 11) {
       let idx: number = 0;
@@ -39,15 +37,15 @@ export class Bip39 {
 
   /** Mnemonic phrase → entropy hex string (validates checksum). */
   static async mnemonicToEntropy(mnemonic: string): Promise<string> {
-    const words: string[] = mnemonic.trim().split(/\s+/);
-    if (words.length % 3 !== 0) {
+    const words: string[] = Bip39.normalizeWhitespace(mnemonic).split(' ');
+    if (words.length < 12 || words.length > 24 || words.length % 3 !== 0) {
       throw new Error('Invalid mnemonic');
     }
     const bits: boolean[] = [];
     for (let i = 0; i < words.length; i++) {
       const idx: number = Bip39.wordIndex(words[i]);
       if (idx < 0) {
-        throw new Error(`Invalid mnemonic word: ${words[i]}`);
+        throw new Error('Invalid mnemonic');
       }
       Bip39.pushBits(bits, idx, 11);
     }
@@ -75,10 +73,29 @@ export class Bip39 {
 
   /** Word count validation used by upstream recovery (24 words exactly). */
   static countWords(mnemonic: string): number {
-    if (mnemonic.trim().length === 0) {
+    const normalized: string = Bip39.normalizeWhitespace(mnemonic);
+    if (normalized.length === 0) {
       return 0;
     }
-    return mnemonic.trim().split(/\s+/).length;
+    return normalized.split(' ').length;
+  }
+
+  /** Intentional UI adaptation: ASCII whitespace only. Never fold case, apply
+   * Unicode normalization, or repair spelling. Dart bip39 uses exact words. */
+  static normalizeWhitespace(input: string): string {
+    return input.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '').replace(/[ \t\r\n]+/g, ' ');
+  }
+
+  /** Ente recovery is raw 32-byte entropy, NOT BIP39 seed/PBKDF2 output. */
+  static async recoveryKeyToHex(input: string): Promise<string> {
+    const normalized: string = Bip39.normalizeWhitespace(input);
+    if (/^[0-9a-fA-F]{64}$/.test(normalized)) {
+      return normalized.toLowerCase();
+    }
+    if (Bip39.countWords(normalized) !== 24) {
+      throw new Error('Invalid recovery key');
+    }
+    return Bip39.mnemonicToEntropy(normalized);
   }
 
   private static wordIndex(word: string): number {
@@ -87,10 +104,10 @@ export class Bip39 {
     let hi = BIP39_ENGLISH_WORDS.length - 1;
     while (lo <= hi) {
       const mid = Math.floor((lo + hi) / 2);
-      const cmp = BIP39_ENGLISH_WORDS[mid].localeCompare(word);
-      if (cmp === 0) {
+      const candidate: string = BIP39_ENGLISH_WORDS[mid];
+      if (candidate === word) {
         return mid;
-      } else if (cmp < 0) {
+      } else if (candidate < word) {
         lo = mid + 1;
       } else {
         hi = mid - 1;
@@ -106,6 +123,9 @@ export class Bip39 {
   }
 
   private static hexToBytes(hex: string): Uint8Array {
+    if (hex.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(hex)) {
+      throw new Error('Invalid entropy');
+    }
     const out: number[] = [];
     for (let i = 0; i + 1 < hex.length; i += 2) {
       out.push(parseInt(hex.substring(i, i + 2), 16));

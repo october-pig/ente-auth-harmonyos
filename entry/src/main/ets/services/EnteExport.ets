@@ -47,23 +47,35 @@ export async function getAuthDataForExport(): Promise<string> {
 
 export class EnteExport {
   static async exportEncrypted(password: string, context: common.Context): Promise<ExportResult> {
-    const kekSalt: Uint8Array = CryptoUtil.getSaltToDeriveKey();
-    const derived = await CryptoUtil.deriveSensitiveKey(CryptoUtil.strToBin(password), kekSalt);
-    const plaintext: string = await getAuthDataForExport();
-    const encrypted = await CryptoUtil.encryptData(CryptoUtil.strToBin(plaintext), derived.key);
-    const kdfParams: Record<string, Object> = {
-      'memLimit': derived.memLimit,
-      'opsLimit': derived.opsLimit,
-      'salt': CryptoUtil.bin2base64(kekSalt),
-    };
-    const payload: Record<string, Object> = {
-      'version': 1,
-      'encryptedData': CryptoUtil.bin2base64(encrypted.encryptedData as Uint8Array),
-      'encryptionNonce': CryptoUtil.bin2base64(encrypted.header as Uint8Array),
-      'kdfParams': kdfParams,
-    };
+    const content = await getAuthDataForExport();
     return new ExportResult(`ente-auth-codes-encrypted-${timestampName()}.json`,
-      JSON.stringify(payload));
+      await EnteExport.encryptContent(content, password));
+  }
+
+  static async encryptContent(content: string, password: string): Promise<string> {
+    const kekSalt: Uint8Array = CryptoUtil.getSaltToDeriveKey();
+    const passBytes = CryptoUtil.utf8Encode(password);
+    const plaintext = CryptoUtil.utf8Encode(content);
+    let key: Uint8Array | undefined;
+    try {
+      const derived = await CryptoUtil.deriveSensitiveKey(passBytes, kekSalt);
+      key = derived.key;
+      const encrypted = await CryptoUtil.encryptData(plaintext, derived.key);
+      const kdfParams: Record<string, Object> = {
+        'memLimit': derived.memLimit,
+        'opsLimit': derived.opsLimit,
+        'salt': CryptoUtil.bin2base64(kekSalt),
+      };
+      const payload: Record<string, Object> = {
+        'version': 1,
+        'encryptedData': CryptoUtil.bin2base64(encrypted.encryptedData as Uint8Array),
+        'encryptionNonce': CryptoUtil.bin2base64(encrypted.header as Uint8Array),
+        'kdfParams': kdfParams,
+      };
+      return JSON.stringify(payload);
+    } finally {
+      passBytes.fill(0); plaintext.fill(0); key?.fill(0);
+    }
   }
 
   static async exportPlainText(): Promise<ExportResult> {

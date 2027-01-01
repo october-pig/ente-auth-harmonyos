@@ -7,7 +7,6 @@ import { util } from '@kit.ArkTS';
 import { Code } from '../models/Code';
 import { OtpType, OtpAlgorithm } from '../otp/OtpTypes';
 import { Base32 } from '../otp/Base32';
-import { UriComponent } from '../models/UriComponent';
 
 const b64: util.Base64Helper = new util.Base64Helper();
 
@@ -28,7 +27,6 @@ const FIELD_COUNTER = 7;  // int64 (varint)
 
 // MigrationPayload fields
 const FIELD_OTP_PARAMETERS = 1; // repeated message
-const FIELD_VERSION = 2;        // int32
 const FIELD_BATCH_SIZE = 3;     // int32
 const FIELD_BATCH_INDEX = 4;    // int32
 const FIELD_BATCH_ID = 5;       // int32
@@ -40,53 +38,45 @@ interface ProtoField {
   bytes: Uint8Array;
 }
 
+class ProtoCursor {
+  offset: number = 0;
+  readonly data: Uint8Array;
+  constructor(data: Uint8Array) { this.data = data; }
+
+  readVarint(): bigint {
+    let value = 0n;
+    for (let shift = 0; shift <= 63 && this.offset < this.data.length; shift += 7) {
+      const byte = this.data[this.offset++];
+      if (shift === 63 && byte > 1) { break; }
+      value |= BigInt(byte & 127) << BigInt(shift);
+      if (byte < 128) { return value; }
+    }
+    throw new Error('Invalid protobuf integer');
+  }
+}
+
 function parseProto(bytes: Uint8Array): ProtoField[] {
   const fields: ProtoField[] = [];
-  let i = 0;
-  while (i < bytes.length) {
-    let key = 0;
-    let shift = 0;
-    while (true) {
-      const b = bytes[i];
-      i++;
-      key |= (b & 0x7f) << shift;
-      shift += 7;
-      if ((b & 0x80) === 0) {
-        break;
-      }
-    }
-    const field = key >> 3;
-    const wire = key & 7;
+  const cursor = new ProtoCursor(bytes);
+  while (cursor.offset < bytes.length) {
+    const key = Number(cursor.readVarint());
+    if (!Number.isSafeInteger(key) || key < 8 || key > 0xffffffff) { throw new Error('Invalid field'); }
+    const field = Math.floor(key / 8);
+    const wire = key % 8;
     const entry: ProtoField = { field: field, wire: wire, varint: 0, bytes: new Uint8Array(0) };
     if (wire === WIRE_VARINT) {
-      let value = 0;
-      shift = 0;
-      while (true) {
-        const b = bytes[i];
-        i++;
-        value |= (b & 0x7f) << shift;
-        shift += 7;
-        if ((b & 0x80) === 0) {
-          break;
-        }
-      }
-      entry.varint = value;
-    } else if (wire === WIRE_LEN) {
-      let len = 0;
-      shift = 0;
-      while (true) {
-        const b = bytes[i];
-        i++;
-        len |= (b & 0x7f) << shift;
-        shift += 7;
-        if ((b & 0x80) === 0) {
-          break;
-        }
-      }
-      entry.bytes = bytes.subarray(i, i + len);
-      i += len;
+      const value = cursor.readVarint();
+      entry.varint = Number(BigInt.asIntN(64, value));
+      if (!Number.isSafeInteger(entry.varint)) { throw new Error('Integer out of range'); }
     } else {
-      throw new Error('unsupported wire type');
+      let length: number;
+      if (wire === WIRE_LEN) { length = Number(cursor.readVarint()); }
+      else if (wire === WIRE_FIXED32) { length = 4; }
+      else if (wire === WIRE_FIXED64) { length = 8; }
+      else { throw new Error('Unsupported wire type'); }
+      if (!Number.isSafeInteger(length) || length > bytes.length - cursor.offset) { throw new Error('Invalid field length'); }
+      entry.bytes = bytes.subarray(cursor.offset, cursor.offset + length);
+      cursor.offset += length;
     }
     fields.push(entry);
   }
@@ -120,19 +110,55 @@ function protoBytes(fields: ProtoField[], fieldNum: number): Uint8Array | undefi
   return undefined;
 }
 
+export interface GoogleMigration {
+  codes: Code[];
+  batchSize: number;
+  batchIndex: number;
+  batchId: number;
+}
+
+export class GoogleMigrationTracker {
+  private batchId?: number;
+  batchSize: number = 0;
+  private parts: Map<number, Code[]> = new Map<number, Code[]>();
+  received(): number { return this.parts.size; }
+
+  add(frame: GoogleMigration): Code[] | undefined {
+    if (this.batchId !== undefined && (this.batchId !== frame.batchId || this.batchSize !== frame.batchSize)) {
+      throw new Error('Different Google Authenticator export');
+    }
+    if (frame.batchSize === 0) { return frame.codes; }
+    if (frame.batchSize < 0 || frame.batchIndex < 0 || frame.batchIndex >= frame.batchSize) {
+      throw new Error('Invalid Google Authenticator batch');
+    }
+    this.batchId = frame.batchId;
+    this.batchSize = frame.batchSize;
+    if (!this.parts.has(frame.batchIndex)) { this.parts.set(frame.batchIndex, frame.codes); }
+    if (this.parts.size !== frame.batchSize) { return undefined; }
+    let all: Code[] = [];
+    for (let i = 0; i < frame.batchSize; i++) { all = all.concat(this.parts.get(i) as Code[]); }
+    this.parts.clear();
+    this.batchSize = 0;
+    this.batchId = undefined;
+    return all;
+  }
+}
+
 export class GoogleAuthImport {
   /**
    * Parses the migration URI (percent-decoded data → base64 → protobuf).
    * Returns Codes grouped by (batchIndex) order; throws on MD5/invalid input.
    */
   static importFromMigrationUri(uri: string): Code[] {
-    const parsed: UriComponent = UriComponent.parse(uri);
-    const dataParam = parsed.queryParams.get('data');
-    if (dataParam === undefined) {
-      throw new Error('missing data');
-    }
-    // Percent-decode already applied by query parsing; decode base64.
-    const payload: Uint8Array = b64.decodeSync(dataParam);
+    return GoogleAuthImport.parseMigration(uri).codes;
+  }
+
+  static parseMigration(uri: string): GoogleMigration {
+    const prefix = 'otpauth-migration://offline?data=';
+    if (!uri.startsWith(prefix)) { throw new Error('Invalid migration URI'); }
+    const data = decodeURIComponent(uri.slice(prefix.length));
+    if (!data.length || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) { throw new Error('Invalid migration data'); }
+    const payload: Uint8Array = b64.decodeSync(data);
     const rootFields: ProtoField[] = parseProto(payload);
 
     const entries: Code[] = [];
@@ -146,8 +172,8 @@ export class GoogleAuthImport {
         continue;
       }
       const secret: string = Base32.encode(secretBytes).replace(/=+$/, '');
-      const name: string = protoString(entry, FIELD_NAME);
-      const issuer: string = protoString(entry, FIELD_ISSUER);
+      const name = encodeURIComponent(protoString(entry, FIELD_NAME));
+      const issuer = encodeURIComponent(protoString(entry, FIELD_ISSUER));
       const algorithmEnum: number = protoVarint(entry, FIELD_ALGORITHM, 0);
       const digitsEnum: number = protoVarint(entry, FIELD_DIGITS, 0);
       const typeEnum: number = protoVarint(entry, FIELD_TYPE, 0);
@@ -170,6 +196,7 @@ export class GoogleAuthImport {
       }
       entries.push(Code.fromOTPAuthUrl(raw));
     }
-    return entries;
+    return { codes: entries, batchId: protoVarint(rootFields, FIELD_BATCH_ID, 0),
+      batchSize: protoVarint(rootFields, FIELD_BATCH_SIZE, 0), batchIndex: protoVarint(rootFields, FIELD_BATCH_INDEX, 0) };
   }
 }

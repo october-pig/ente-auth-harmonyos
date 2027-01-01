@@ -6,6 +6,12 @@
     "versionName": "0.1.0-alpha",
     "buildVersion": "1",
     "icon": "$media:ente_auth",
+    "alternateIcons": [
+      { "name": "modern", "icon": "$media:auth_default" },
+      { "name": "light", "icon": "$media:auth_light" },
+      { "name": "dark", "icon": "$media:auth_dark" },
+      { "name": "shield", "icon": "$media:auth_og" }
+    ],
     "label": "$string:app_name"
   }
 }

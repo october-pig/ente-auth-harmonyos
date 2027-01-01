@@ -502,8 +502,8 @@ describe('finding N — SRP login closes the 2FA branch', () => {
       'an SRP login requiring 2FA must enter the 2FA page');
     assert(!login.includes('login with OTT'),
       'it must not tell the user to restart via OTT and discard the SRP session');
-    assert(login.includes('passkeyNotSupported'),
-      'passkey must remain an explicit, user-visible unsupported branch');
+    assert(login.includes("Router.push('passkey-login', response)"),
+      'passkey must route the pending verification without installing the session');
     // The session must not be persisted before the extra verification.
     assert(login.indexOf('saveLoginResponse') > login.indexOf('PostLoginStep.twoFactor'),
       'the session is persisted only on the complete branch');

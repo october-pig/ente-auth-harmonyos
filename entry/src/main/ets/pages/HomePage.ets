@@ -4,6 +4,8 @@
  * pin/trash/tag/edit actions, add FAB (scan / manual entry / import),
  * Settings navigation.
  */
+import { common } from '@kit.AbilityKit';
+import { matchesTag, orderTags, visibleTags } from '../services/TagOrder';
 import { promptAction } from '@kit.ArkUI';
 import { Code } from '../models/Code';
 import { CodeStore, AddResult, compareAsciiLowerCaseNatural } from '../store/CodeStore';
@@ -14,9 +16,15 @@ import { Configuration } from '../account/Configuration';
 import { S } from '../app/AppStrings';
 import { CodeCard } from '../components/CodeCard';
 import {
-  ScannerLauncher, ImportLauncher, ReorderLauncher, ShareLauncher, QrLauncher,
+  ScannerLauncher, ImportLauncher, ReorderLauncher, QrLauncher,
   TagInputLauncher, EditEntryLauncher, Router,
 } from './Router';
+import { CodesParam } from './PageParams';
+import { AppLock } from '../services/AppLock';
+import { promptPassword } from '../utils/Prompts';
+import { Clipboard } from '../utils/Clipboard';
+import { getOTP } from '../otp/TotpUtil';
+import { OtpTypeUtil } from '../otp/OtpTypes';
 import { Toast } from '../utils/Toast';
 
 /**
@@ -47,6 +55,9 @@ export struct HomePage {
   @State filteredCodes: Code[] = [];
   @State tags: string[] = [];
   @State selectedTag: string = '';
+  @State untagged: boolean = false;
+  @State largeIcons: boolean = false;
+  private initialFocusRequested: boolean = false;
   @State isTrashOpen: boolean = false;
   @State searchText: string = '';
   private searchController: SearchController = new SearchController();
@@ -70,7 +81,8 @@ export struct HomePage {
   private generation: number = 0;
   private active: boolean = false;
   private loadRequest: number = 0;
-  @State hideCodes: boolean = false;
+  // Keep values masked until the persisted preference has loaded.
+  @State hideCodes: boolean = true;
   @State accountConfigured: boolean = false;
   /** Single sheet host: `sheetVisible` drives bindSheet, `sheetKind` picks content. */
   @State sheetVisible: boolean = false;
@@ -86,6 +98,7 @@ export struct HomePage {
     new SortEntry(S.account(), CodeSortKey.accountName),
     new SortEntry(S.mostFrequentlyUsed(), CodeSortKey.mostFrequentlyUsed),
     new SortEntry(S.mostRecentlyUsed(), CodeSortKey.recentlyUsed),
+    new SortEntry(S.newestFirst(), CodeSortKey.newestFirst),
     new SortEntry(S.manualSort(), CodeSortKey.manual),
   ];
 
@@ -101,11 +114,15 @@ export struct HomePage {
     this.generation = HomePage.generation;
     const appearance: number = this.generation;
     EventBus.on<object>(Events.CODES_UPDATED, this.onCodesUpdated);
+    EventBus.on<string[]>(Events.TAG_ORDER_CHANGED, this.onTagOrder);
+    EventBus.on<object>(Events.ICONS_CHANGED, this.onIconSize);
+    this.onIconSize();
     PreferenceService.codeSortKey().then((k: CodeSortKey) => {
       if (!this.isCurrentAppearance(appearance)) {
         return;
       }
       this.sortKey = k;
+      this.applyFiltering();
     });
     PreferenceService.shouldHideCodes().then((v: boolean) => {
       if (!this.isCurrentAppearance(appearance)) {
@@ -150,6 +167,8 @@ export struct HomePage {
     // and the next appearance would stack a second pair — every CODES_UPDATED
     // then running loadCodes() N times concurrently on the same state.
     EventBus.off<object>(Events.CODES_UPDATED, this.onCodesUpdated);
+    EventBus.off<string[]>(Events.TAG_ORDER_CHANGED, this.onTagOrder);
+    EventBus.off<object>(Events.ICONS_CHANGED, this.onIconSize);
     EventBus.off<object>(Events.HIDE_CODES_CHANGED, this.onHideCodesChanged);
     EventBus.off<object>(Events.OFFLINE_MIGRATION_CHANGED, this.onMigrationChanged);
   }
@@ -160,6 +179,29 @@ export struct HomePage {
   };
 
   /** Stable identity so it can be unsubscribed; inert once superseded. */
+  private onTagOrder: (order: string[]) => void = (order: string[]) => {
+    this.tags = orderTags(this.tags, order);
+  };
+
+  private onIconSize: () => void = () => {
+    const appearance = this.generation;
+    PreferenceService.shouldShowLargeIcons().then((large: boolean) => {
+      if (this.isCurrentAppearance(appearance)) { this.largeIcons = large; }
+    }).catch(() => {});
+  };
+
+  private async focusInitialSearch(): Promise<void> {
+    if (this.initialFocusRequested) { return; }
+    this.initialFocusRequested = true;
+    const appearance = this.generation;
+    try {
+      if (await PreferenceService.shouldAutoFocusOnSearchBar() && this.isCurrentAppearance(appearance) &&
+        !Router.currentName()) {
+        this.getUIContext().getFocusController().requestFocus('home-code-search');
+      }
+    } catch (_error) { /* The search field remains available by touch. */ }
+  }
+
   private onCodesUpdated: (payload: object) => void = () => {
     if (this.generation !== HomePage.generation) {
       return;
@@ -187,8 +229,12 @@ export struct HomePage {
     const appearance: number = this.generation;
     const request: number = ++this.loadRequest;
     let codes: Code[];
+    let restoredTag = this.selectedTag;
+    let order: string[] = [];
     try {
+      if (!this.loaded) { restoredTag = await PreferenceService.lastSelectedTag(); }
       codes = await CodeStore.instance.getAllCodes();
+      order = await PreferenceService.tagOrder().catch((): string[] => []);
     } catch (e) {
       if (this.isCurrentAppearance(appearance) && request === this.loadRequest) {
         this.allCodes = [];
@@ -207,20 +253,10 @@ export struct HomePage {
     this.loadError = false;
     this.allCodes = codes;
     this.reconcileTrashFilter();
-    const tagSet: string[] = [];
-    for (let i = 0; i < codes.length; i++) {
-      const c = codes[i];
-      if (c.hasError || c.isTrashed) {
-        continue;
-      }
-      for (let j = 0; j < c.display.tags.length; j++) {
-        if (!tagSet.includes(c.display.tags[j])) {
-          tagSet.push(c.display.tags[j]);
-        }
-      }
-    }
-    tagSet.sort((a: string, b: string) => a.localeCompare(b));
+    const tagSet = visibleTags(codes, order);
+    if (tagSet.length === 0) { this.untagged = false; }
     this.tags = tagSet;
+    if (!this.loaded) { this.selectedTag = restoredTag; }
     if (!tagSet.includes(this.selectedTag)) {
       this.selectedTag = '';
     }
@@ -242,14 +278,15 @@ export struct HomePage {
         if (c.hasError || c.isTrashed !== this.isTrashOpen) {
           continue;
         }
-        if (this.selectedTag !== '' && !c.display.tags.includes(this.selectedTag)) {
+        if (!matchesTag(c.display.tags, this.selectedTag, this.untagged)) {
           continue;
         }
         if (c.issuer.toLowerCase().includes(val)) {
           issuerMatch.push(c);
         } else if (c.account.toLowerCase().includes(val)) {
           accountMatch.push(c);
-        } else if (c.note.toLowerCase().includes(val)) {
+        } else if (c.note.toLowerCase().includes(val) ||
+          c.display.websites?.some((site: string) => site.includes(val.trim()))) {
           noteMatch.push(c);
         }
       }
@@ -267,7 +304,7 @@ export struct HomePage {
         if (c.hasError || c.isTrashed) {
           continue;
         }
-        if (this.selectedTag === '' || c.display.tags.includes(this.selectedTag)) {
+        if (matchesTag(c.display.tags, this.selectedTag, this.untagged)) {
           result.push(c);
         }
       }
@@ -285,6 +322,8 @@ export struct HomePage {
         return b.display.tapCount - a.display.tapCount;
       } else if (key === CodeSortKey.recentlyUsed) {
         return b.display.lastUsedAt - a.display.lastUsedAt;
+      } else if (key === CodeSortKey.newestFirst) {
+        return b.createdAt - a.createdAt || (b.generatedID ?? 0) - (a.generatedID ?? 0);
       } else if (key === CodeSortKey.manual) {
         return a.display.position - b.display.position;
       }
@@ -439,19 +478,48 @@ export struct HomePage {
     this.loadCodes();
   }
 
+  private authenticatingAction: boolean = false;
+
+  private async authorizeCodeAction(): Promise<boolean> {
+    if (this.authenticatingAction) { return false; }
+    this.authenticatingAction = true;
+    try { return await AppLock.authorizeAction(() => promptPassword(false)) && this.active; }
+    catch (_error) { Toast.show(S.lockFailed()); return false; }
+    finally { this.authenticatingAction = false; }
+  }
+
   async onEditCode(code: Code): Promise<void> {
+    if (!await this.authorizeCodeAction()) { return; }
     this.clearSelection();
     (new EditEntryLauncher()).launchEntry(code);
   }
 
-  async onShareCode(code: Code): Promise<void> {
-    if (code.type.toString() === 'hotp') {
-      return;
-    }
-    (new ShareLauncher()).launch(code);
+  private canShareSelection(): boolean {
+    const codes = this.codesForKeys();
+    return codes.length > 0 && codes.every((code: Code) => OtpTypeUtil.canShareCodes(code.type));
+  }
+
+  private async copySelection(): Promise<void> {
+    const codes = this.codesForKeys();
+    const values: string[] = [];
+    try {
+      for (const code of codes) { values.push(await getOTP(code)); }
+      if (values.length === 0 || !this.active) { return; }
+      await Clipboard.copyCode(values.join('\n'), getContext(this) as common.UIAbilityContext);
+      this.clearSelection();
+      Toast.show(S.codesCopied());
+    } catch (_error) { Toast.show(S.somethingWentWrong()); }
+  }
+
+  private async onShareCodes(codes: Code[]): Promise<void> {
+    if (!codes.length || !await this.authorizeCodeAction()) { return; }
+    this.clearSelection();
+    Router.push('share', new CodesParam(codes));
   }
 
   async onShowQr(code: Code): Promise<void> {
+    if (!await this.authorizeCodeAction()) { return; }
+    this.clearSelection();
     (new QrLauncher()).launch(code);
   }
 
@@ -607,10 +675,26 @@ export struct HomePage {
   @Builder
   buildSearch() {
     Search({ value: this.searchText, placeholder: S.searchHint(), controller: this.searchController })
+      .id('home-code-search').onAppear(() => { this.focusInitialSearch(); })
       .height(48).width('100%')
       .backgroundColor($r('app.color.surface'))
       .onChange((v: string) => { this.searchText = v; this.applyFiltering(); })
       .onSubmit(() => { this.searchController.stopEditing(); })
+  }
+
+  private tagWrite: Promise<void> = Promise.resolve();
+
+  private selectTag(tag: string, trash: boolean, untagged: boolean = false): void {
+    this.tagWrite = this.tagWrite.then(async () => {
+      await PreferenceService.setLastSelectedTag(tag);
+      if (this.active) {
+        this.selectedTag = tag;
+        this.isTrashOpen = trash;
+        this.untagged = untagged;
+        this.clearSelection();
+        this.applyFiltering();
+      }
+    }).catch(() => { Toast.show(S.settingsSaveFailed()); });
   }
 
   @Builder
@@ -622,12 +706,9 @@ export struct HomePage {
         if (this.hasTrashedCodes()) {
           ChipItem({
             label: S.all(),
-            selected: this.selectedTag === '' && !this.isTrashOpen,
+            selected: this.selectedTag === '' && !this.isTrashOpen && !this.untagged,
             onTap: () => {
-              this.selectedTag = '';
-              this.isTrashOpen = false;
-              this.clearSelection();
-              this.applyFiltering();
+              this.selectTag('', false);
             },
           })
         }
@@ -636,11 +717,15 @@ export struct HomePage {
             label: S.trash(),
             selected: this.isTrashOpen,
             onTap: () => {
-              this.isTrashOpen = !this.isTrashOpen;
-              this.selectedTag = '';
-              this.clearSelection();
-              this.applyFiltering();
+              this.selectTag('', !this.isTrashOpen);
             },
+          })
+        }
+        if (this.tags.length > 0) {
+          ChipItem({
+            label: S.untaggedCodes(),
+            selected: this.untagged,
+            onTap: () => { this.selectTag('', false, !this.untagged); },
           })
         }
         ForEach(this.tags, (tag: string) => {
@@ -648,10 +733,7 @@ export struct HomePage {
             label: tag,
             selected: this.selectedTag === tag && !this.isTrashOpen,
             onTap: () => {
-              this.selectedTag = this.selectedTag === tag ? '' : tag;
-              this.isTrashOpen = false;
-              this.clearSelection();
-              this.applyFiltering();
+              this.selectTag(this.selectedTag === tag ? '' : tag, false);
             },
           })
         }, (tag: string) => tag)
@@ -783,6 +865,7 @@ export struct HomePage {
                 isSelectionMode: this.isSelectionMode,
                 isSelected: this.selectedKeys.includes(code.selectionKey),
                 hideCodes: this.hideCodes,
+                largeIcons: this.largeIcons,
                 accountConfigured: this.accountConfigured,
                 index: this.filteredCodes.indexOf(code),
                 onLongPressAction: () => {
@@ -815,6 +898,20 @@ export struct HomePage {
           .fontSize(15)
           .fontColor($r('sys.color.ohos_id_color_primary'))
           .margin({ left: 20 })
+          if (!this.isTrashOpen) {
+            ActionChip({ label: S.copyCodes(), onTap: () => { this.copySelection(); } })
+            if (this.selectedKeys.length === 1) {
+              ActionChip({ label: S.qrCode(), onTap: () => {
+                const codes = this.codesForKeys();
+                if (codes.length === 1) { this.onShowQr(codes[0]); }
+              } })
+            }
+            if (this.canShareSelection()) {
+              ActionChip({ label: S.share(), onTap: () => {
+                this.onShareCodes(this.codesForKeys());
+              } })
+            }
+          }
           ActionChip({
             label: S.pinText(),
             onTap: () => {

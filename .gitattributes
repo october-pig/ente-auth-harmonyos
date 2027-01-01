@@ -45,3 +45,6 @@ CMakeLists.txt text eol=lf
 *.app          binary
 *.p12          binary
 *.pfx          binary
+
+# Indexed SVG pack must retain exact byte offsets.
+entry/src/main/resources/rawfile/brand-icons.bin binary

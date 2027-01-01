@@ -23,6 +23,9 @@
 #include <vector>
 
 #include <sodium.h>
+extern "C" {
+#include "third_party/libsodium/src/libsodium/crypto_pwhash/argon2/argon2.h"
+}
 
 namespace {
 
@@ -160,6 +163,31 @@ napi_value JsGetSaltToDeriveKey(napi_env env, napi_callback_info info) {
 }
 
 // ---------------- argon2id ----------------
+
+// Open Authenticator's export format uses a 32-byte salt and eight lanes,
+ // outside crypto_pwhash's fixed salt and single-lane interface.
+napi_value JsOpenAuthenticatorKey(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value argv[2];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  const uint8_t *password = nullptr, *salt = nullptr;
+  size_t passwordLen = 0, saltLen = 0;
+  if (argc != 2 || !getUint8Array(env, argv[0], &password, &passwordLen, "password") ||
+      !getUint8Array(env, argv[1], &salt, &saltLen, "salt") || saltLen != 32) {
+    throwError(env, "Invalid Open Authenticator key parameters");
+    return nullptr;
+  }
+  uint8_t key[kKeyBytes] = {};
+  if (argon2id_hash_raw(3, 4096, 8, password, passwordLen, salt, saltLen, key, sizeof key) != 0) {
+    sodium_memzero(key, sizeof key);
+    throwError(env, "Open Authenticator key derivation failed");
+    return nullptr;
+  }
+  bool ok = false;
+  napi_value result = makeUint8Array(env, key, sizeof key, &ok);
+  sodium_memzero(key, sizeof key);
+  return result;
+}
 
 napi_value JsCryptoPwHash(napi_env env, napi_callback_info info) {
   size_t argc = 4;
@@ -570,6 +598,7 @@ napi_value Init(napi_env env, napi_value exports) {
       {"randomBytes", JsRandomBytes},
       {"generateKey", JsGenerateKey},
       {"getSaltToDeriveKey", JsGetSaltToDeriveKey},
+      {"openAuthenticatorKey", JsOpenAuthenticatorKey},
       {"cryptoPwHash", JsCryptoPwHash},
       {"cryptoKdfDeriveFromKey", JsCryptoKdfDeriveFromKey},
       {"secretboxEasy", JsSecretboxEasy},

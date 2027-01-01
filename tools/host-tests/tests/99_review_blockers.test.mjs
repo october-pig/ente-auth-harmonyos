@@ -110,35 +110,37 @@ describe('Independent review — account and data safety',()=>{
   });
 });
 
-// Execute the production saveFile body without rendering ArkUI. SDK fs.writeSync:
+// Execute the production saveFile body without rendering ArkUI. SDK @ohos.file.fs.d.ts fs.write:
 // default length is buffer length; return value is actual bytes written. No UI evidence.
 async function saveThroughProduction(content, {partial=Infinity,fail=false,initial=0}={}) {
   let bytes=new Uint8Array(initial),position=0,closed=0;
+  const events=[];
   const saved={...fileIo};
   Object.assign(fileIo,{
     OpenMode:{WRITE_ONLY:1,READ_WRITE:2,CREATE:64,TRUNC:512},
-    openSync(_uri,mode){ if(mode&512)bytes=new Uint8Array();return {fd:1}; },
-    writeSync(_fd,buffer,options){ if(fail)throw new Error('synthetic disk full');
+    async open(_uri,mode){ if(mode&512)bytes=new Uint8Array();return {fd:1}; },
+    async write(_fd,buffer,options){ if(fail==='write')throw new Error('synthetic disk full');
       const input=new Uint8Array(buffer),n=Math.min(options?.length??input.length,partial);
       const output=new Uint8Array(Math.max(bytes.length,position+n));output.set(bytes);output.set(input.subarray(0,n),position);
       bytes=output;position+=n;return n; },
-    closeSync(){closed++;},fsyncSync(){},
+    async fsync(){await turn();events.push('flush');if(fail==='flush')throw new Error('flush failed');},
+    async close(){await turn();events.push('close');closed++;if(fail==='close')throw new Error('close failed');},
   });
   try {
     const source=readFileSync(new URL('../../../entry/src/main/ets/pages/ExportPage.ets',import.meta.url),'utf8');
     let body=source.slice(source.indexOf('  private async saveFile('),source.indexOf('  private async exportEncrypted('));
     body=stripTypeScriptTypes(body.replace('private async saveFile','async function saveFile'));
-    const encodeBody=stripTypeScriptTypes(source.slice(source.indexOf('function utf8Encode('),source.indexOf('function systemShareLauncher(')));
+    const encodeBody=stripTypeScriptTypes(source.slice(source.indexOf('function utf8Encode('),source.indexOf('\n}', source.indexOf('function utf8Encode(')) + 2));
     const encode=new Function(encodeBody+';return utf8Encode;')();
     let writer;
     if(existsSync(new URL('../gen/entry/src/main/ets/storage/ExportFileWriter.ts',import.meta.url)))
       writer=(await import(root+'storage/ExportFileWriter.ts')).ExportFileWriter;
     const fn=new Function('fs','picker','getContext','utf8Encode','Toast','S','ExportFileWriter',body+';return saveFile;')(
       fileIo,{DocumentViewPicker:class{async save(){return ['synthetic'];}}},()=>({}),encode,
-      {show(){}},{export(){return 'export';}},writer);
+      {show(){events.push('success');}},{export(){return 'export';}},writer);
     let error;
     try {await fn({fileName:'synthetic.json',content});}catch(e){error=e;}
-    return {bytes,closed,error};
+    return {bytes,closed,error,events};
   } finally {for(const k of Object.keys(fileIo))delete fileIo[k];Object.assign(fileIo,saved);}
 }
 describe('Independent review — actual export writer contract',()=>{
@@ -146,14 +148,21 @@ describe('Independent review — actual export writer contract',()=>{
     const content=JSON.stringify({fixture:'公开 synthetic '.repeat(5)});
     const r=await saveThroughProduction(content);
     assertEquals(r.bytes.length,Buffer.byteLength(content));assertEquals(JSON.parse(new TextDecoder().decode(r.bytes)),JSON.parse(content));
-    assertEquals(r.closed,1);assert(!r.error);
+    assertEquals(r.closed,1);assert(!r.error);assertEquals(r.events,['flush','close','success']);
   });
   it('F4 short writes advance by bytes actually written and truncate an older file',async()=>{
     const content='synthetic payload';const r=await saveThroughProduction(content,{partial:3,initial:999});
     assertEquals(new TextDecoder().decode(r.bytes),content);assertEquals(r.closed,1);assert(!r.error);
   });
+  for(const fail of ['flush','close']) {
+    it('F4 a failed '+fail+' prevents the success notification',async()=>{
+      const r=await saveThroughProduction('synthetic',{fail});
+      assert(r.error);assertEquals(r.events,['flush','close']);assertEquals(r.closed,1);
+    });
+  }
   it('F4 an exception still closes the opened descriptor',async()=>{
-    const r=await saveThroughProduction('synthetic',{fail:true});assert(r.error);assertEquals(r.closed,1);
+    const r=await saveThroughProduction('synthetic',{fail:'write'});assert(r.error);assertEquals(r.closed,1);
+    assertEquals(r.events,['close']);
   });
 });
 

@@ -5,6 +5,7 @@
  * All display metadata for a code, serialized as JSON into the `codeDisplay`
  * query parameter of the otpauth rawData (see Code.toOTPAuthUrlFormat).
  */
+import { normalizeWebsites } from './Websites';
 import { UriComponent } from './UriComponent';
 import { toError } from '../utils/Errors';
 
@@ -18,10 +19,11 @@ export class CodeDisplay {
   position: number;
   iconSrc: string;
   iconID: string;
+  websites: string[];
 
   constructor(pinned: boolean = false, trashed: boolean = false, lastUsedAt: number = 0,
     tapCount: number = 0, tags: string[] = [], note: string = '', position: number = 0,
-    iconSrc: string = '', iconID: string = '') {
+    iconSrc: string = '', iconID: string = '', websites: string[] = []) {
     this.pinned = pinned;
     this.trashed = trashed;
     this.lastUsedAt = lastUsedAt;
@@ -31,6 +33,7 @@ export class CodeDisplay {
     this.position = position;
     this.iconSrc = iconSrc;
     this.iconID = iconID;
+    this.websites = normalizeWebsites(websites);
   }
 
   get isCustomIcon(): boolean {
@@ -38,7 +41,8 @@ export class CodeDisplay {
   }
 
   copyWith(pinned?: boolean, trashed?: boolean, lastUsedAt?: number, tapCount?: number,
-    tags?: string[], note?: string, position?: number, iconSrc?: string, iconID?: string): CodeDisplay {
+    tags?: string[], note?: string, position?: number, iconSrc?: string, iconID?: string,
+    websites?: string[]): CodeDisplay {
     return new CodeDisplay(
       pinned === undefined ? this.pinned : pinned,
       trashed === undefined ? this.trashed : trashed,
@@ -49,6 +53,7 @@ export class CodeDisplay {
       position === undefined ? this.position : position,
       iconSrc === undefined ? this.iconSrc : iconSrc,
       iconID === undefined ? this.iconID : iconID,
+      websites === undefined ? this.websites : websites,
     );
   }
 
@@ -84,21 +89,24 @@ export class CodeDisplay {
       getNum('position', 0),
       getStr('iconSrc', 'ente'),
       getStr('iconID', ''),
+      map['websites'] as string[],
     );
   }
 
   toJsonObject(): Record<string, Object> {
-    return {
+    const result: Record<string, Object> = {
       'pinned': this.pinned,
       'trashed': this.trashed,
       'lastUsedAt': this.lastUsedAt,
       'tapCount': this.tapCount,
       'tags': this.tags,
-      'note': this.note,
-      'position': this.position,
-      'iconSrc': this.iconSrc,
-      'iconID': this.iconID,
     };
+    if (this.websites.length > 0) { result['websites'] = this.websites; }
+    result['note'] = this.note;
+    result['position'] = this.position;
+    result['iconSrc'] = this.iconSrc;
+    result['iconID'] = this.iconID;
+    return result;
   }
 
   /** Parses the `codeDisplay` query parameter if present; returns undefined when absent. */
@@ -136,6 +144,8 @@ export class CodeDisplay {
       this.iconSrc !== o.iconSrc || this.iconID !== o.iconID) {
       return false;
     }
+    if (this.websites.length !== o.websites.length ||
+      this.websites.some((site: string, i: number) => site !== o.websites[i])) { return false; }
     if (this.tags.length !== o.tags.length) {
       return false;
     }

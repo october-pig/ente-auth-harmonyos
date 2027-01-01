@@ -1,3 +1,4 @@
+import { common } from '@kit.AbilityKit';
 /**
  * CodeCard — ArkUI mirror of upstream `ui/code_widget.dart` +
  * `ui/code_timer_progress.dart`:
@@ -7,6 +8,7 @@
  *  - bullet masking when hide-codes is enabled; digit grouping 3+3 etc.
  */
 import { promptAction } from '@kit.ArkUI';
+import { BrandBadge } from './BrandIcon';
 import { Code } from '../models/Code';
 import { OtpAlgorithm, OtpType } from '../otp/OtpTypes';
 import { getOTP, getNextTotp, millisecondsSinceEpoch } from '../otp/TotpUtil';
@@ -34,6 +36,7 @@ export struct CodeCard {
    */
   @Prop @Watch('onHideCodesChanged') hideCodes: boolean = false;
   @Prop accountConfigured: boolean = false;
+  @Prop largeIcons: boolean = false;
   @Prop index: number = 0;
 
   onLongPressAction: () => void = () => {
@@ -45,7 +48,9 @@ export struct CodeCard {
   @State nextCode: string = '';
   @State errorText: string = '';
   @State progress: number = 1.0;
-  @State maskedNow: boolean = false;
+  @StorageProp('appInBackground') @Watch('onHideCodesChanged') inBackground: boolean = false;
+  private maskOverride: boolean = false;
+  private revealTimer: number | undefined = undefined;
 
   private codeTimeStep: number = -1;
   private lastRefreshTime: number = 0;
@@ -56,12 +61,16 @@ export struct CodeCard {
   private barTimer: number | undefined = undefined;
   private codePeriod: number = 30;
 
+  @StorageProp('compactMode') compact: boolean = false;
+
   aboutToAppear(): void {
     this.codePeriod = this.code.period;
     this.scheduleTimers();
   }
 
   aboutToDisappear(): void {
+    if (this.revealTimer !== undefined) { clearTimeout(this.revealTimer); this.revealTimer = undefined; }
+    this.maskOverride = false;
     if (this.pollTimer !== undefined) {
       clearInterval(this.pollTimer);
       this.pollTimer = undefined;
@@ -126,6 +135,22 @@ export struct CodeCard {
    * TOTP window. Called by `@Watch` when `hideCodes` changes.
    */
   private onHideCodesChanged(): void {
+    if (this.revealTimer !== undefined) { clearTimeout(this.revealTimer); this.revealTimer = undefined; }
+    this.maskOverride = false;
+    this.refreshMask();
+  }
+
+  private toggleMask(): void {
+    if (this.inBackground || this.isSelectionMode) { return; }
+    if (this.maskOverride) { this.onHideCodesChanged(); return; }
+    this.maskOverride = true;
+    this.refreshMask();
+    if (this.hideCodes) {
+      this.revealTimer = setTimeout(() => { this.onHideCodesChanged(); }, 8000);
+    }
+  }
+
+  private refreshMask(): void {
     if (this.rawCurrent.length > 0) {
       this.currentCode = this.formatCode(this.rawCurrent);
     }
@@ -148,7 +173,7 @@ export struct CodeCard {
   /** Upstream digit grouping + masking. */
   private formatCode(value: string): string {
     let code: string = value;
-    if (this.hideCodes || this.maskedNow) {
+    if (this.inBackground || this.hideCodes !== this.maskOverride) {
       code = code.replace(/\S/g, '•');
     }
     const len: number = code.length;
@@ -203,6 +228,7 @@ export struct CodeCard {
       Column() {
         // Top row: issuer + account
         Row() {
+          BrandBadge({ large: this.largeIcons, issuer: this.code.issuer, source: this.code.display.iconSrc, brandId: this.code.display.iconID })
           Text(this.code.issuer.length > 0 ? this.code.issuer : ' ')
             .fontSize(17)
             .fontWeight(FontWeight.Medium)
@@ -257,7 +283,7 @@ export struct CodeCard {
                 .fontColor($r('sys.color.ohos_id_color_secondary'))
             }
             .alignItems(HorizontalAlign.End)
-            .constraintSize({ minHeight: 48, minWidth: 72 })
+            .constraintSize({ minHeight: this.compact ? 32 : 48, minWidth: 72 })
             .justifyContent(FlexAlign.Center)
             .onClick(() => {
               this.copyNext();
@@ -265,9 +291,9 @@ export struct CodeCard {
           }
         }
         .width('100%')
-        .margin({ top: 10 })
+        .margin({ top: this.compact ? 2 : 10 })
       }
-      .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+      .padding({ left: 16, right: 16, top: this.compact ? 4 : 14, bottom: this.compact ? 4 : 14 })
       .width('100%')
     }
     .width('100%')
@@ -275,35 +301,24 @@ export struct CodeCard {
     .clip(true)
     .backgroundColor(this.isSelected ? $r('app.color.accent_surface') : $r('app.color.surface'))
     .border({ width: 2, color: this.isSelected ? $r('app.color.accent') : Color.Transparent })
-    .onClick(() => {
-      if (this.isSelectionMode) {
-        this.onLongPressAction();
-      } else {
-        this.copyCurrent();
-        if (this.onCopied !== undefined) {
-          this.onCopied();
-        }
-      }
-    })
+    // Resolve the double tap before copying. Copy may immediately background the app.
     .gesture(
-      LongPressGesture()
-        .onAction(() => {
-          this.onLongPressAction();
+      GestureGroup(GestureMode.Exclusive,
+        TapGesture({ count: 2 }).onAction(() => { this.toggleMask(); }),
+        LongPressGesture().onAction(() => { this.onLongPressAction(); }),
+        TapGesture({ count: 1 }).onAction(() => {
+          if (this.isSelectionMode) { this.onLongPressAction(); }
+          else { this.copyCurrent(); }
         })
-    )
-    .gesture(
-      TapGesture({ count: 2 })
-        .onAction(() => {
-          this.maskedNow = !this.maskedNow;
-          this.computeCodes();
-        })
+      )
     )
   }
 
   private async copyCurrent(): Promise<void> {
     try {
       const value: string = await getOTP(this.code);
-      await Clipboard.copy(value);
+      await Clipboard.copyCode(value, getContext(this) as common.UIAbilityContext);
+      if (this.onCopied !== undefined) { this.onCopied(); }
       promptAction.showToast({ message: S.copiedToClipboard() });
     } catch (e) {
     }
@@ -312,7 +327,7 @@ export struct CodeCard {
   private async copyNext(): Promise<void> {
     try {
       const value: string = await getNextTotp(this.code);
-      await Clipboard.copy(value);
+      await Clipboard.copyCode(value, getContext(this) as common.UIAbilityContext);
       promptAction.showToast({ message: S.copiedNextToClipboard() });
     } catch (e) {
     }

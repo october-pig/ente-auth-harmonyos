@@ -215,6 +215,10 @@ function secretstreamDecrypt(key, header, ciphertext) {
 }
 
 export default {
+  openAuthenticatorKey(password, salt) {
+    return new Uint8Array(require('node:crypto').argon2Sync('argon2id', {
+      message: password, nonce: salt, parallelism: 8, memory: 4096, passes: 3, tagLength: 32 }));
+  },
   randomBytes,
   generateKey,
   getSaltToDeriveKey,

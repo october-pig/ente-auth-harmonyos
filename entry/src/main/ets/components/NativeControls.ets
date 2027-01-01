@@ -20,6 +20,7 @@ export struct IconAction {
 
 @Component
 export struct PageHeader {
+  @StorageProp('uiStatusTopPx') statusTopPx: number = 0;
   @Prop title: string = '';
   @Prop backEnabled: boolean = true;
   onBack: () => void = () => {};
@@ -29,7 +30,8 @@ export struct PageHeader {
       IconAction({ label: S.back(), actionEnabled: this.backEnabled, onAction: this.onBack })
       Text(this.title).fontSize(22).fontWeight(FontWeight.Bold)
         .fontColor($r('sys.color.ohos_id_color_primary')).layoutWeight(1)
-    }.width('100%').constraintSize({ minHeight: 64 }).padding({ left: 8, right: 20 })
+    }.width('100%').constraintSize({ minHeight: 64 + px2vp(this.statusTopPx) })
+      .padding({ top: px2vp(this.statusTopPx), left: 8, right: 20 })
   }
 }
 

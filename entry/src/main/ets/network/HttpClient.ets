@@ -181,12 +181,12 @@ export class HttpClient {
     return HttpClient.request(http.RequestMethod.POST, path, body, session);
   }
 
-  static async put(path: string, body?: object): Promise<HttpResult> {
-    return HttpClient.request(http.RequestMethod.PUT, path, body);
+  static async put(path: string, body?: object, session?: HttpSession): Promise<HttpResult> {
+    return HttpClient.request(http.RequestMethod.PUT, path, body, session);
   }
 
-  static async delete(pathAndQuery: string): Promise<HttpResult> {
-    return HttpClient.request(http.RequestMethod.DELETE, pathAndQuery);
+  static async delete(pathAndQuery: string, session?: HttpSession, body?: object): Promise<HttpResult> {
+    return HttpClient.request(http.RequestMethod.DELETE, pathAndQuery, body, session);
   }
 }
 

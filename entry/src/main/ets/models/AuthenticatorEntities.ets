@@ -166,7 +166,10 @@ export class EntityResult {
   rawData: string;
   hasSynced: boolean;
 
-  constructor(generatedID: number, rawData: string, hasSynced: boolean) {
+  createdAt: number;
+
+  constructor(generatedID: number, rawData: string, hasSynced: boolean, createdAt: number = 0) {
+    this.createdAt = createdAt;
     this.generatedID = generatedID;
     this.rawData = rawData;
     this.hasSynced = hasSynced;

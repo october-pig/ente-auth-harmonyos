@@ -1,22 +1,32 @@
 /**
  * ScannerPage — QR scanning via Scan Kit (system default UI), mirroring the
  * upstream `ui/scanner_page.dart` outcome: parse otpauth:// → add code;
- * Google Authenticator migration URIs are handled by the import layer.
+ * Google Authenticator migration URIs are collected before import.
  */
-import { scanBarcode, scanCore } from '@kit.ScanKit';
+import { PageHeader } from '../components/NativeControls';
+import { scanBarcode } from '@kit.ScanKit';
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Code } from '../models/Code';
 import { Router, addCodeFromScan } from './Router.ets';
 import { S } from '../app/AppStrings';
 import { Toast } from '../utils/Toast';
-import { GoogleAuthImport } from '../services/GoogleAuthImport';
+import { ImportService } from '../services/ImportService';
+import { AuthenticatorService } from '../services/AuthenticatorService';
+import { GoogleAuthImport, GoogleMigrationTracker } from '../services/GoogleAuthImport';
 
 @Component
 export struct ScannerPage {
   @State scanning: boolean = false;
 
+  private tracker: GoogleMigrationTracker = new GoogleMigrationTracker();
+  private visible: boolean = false;
+  @State progress: string = '';
+
+  aboutToDisappear(): void { this.visible = false; }
+
   aboutToAppear(): void {
+    this.visible = true;
     this.startScan();
   }
 
@@ -25,6 +35,7 @@ export struct ScannerPage {
       return;
     }
     this.scanning = true;
+    let scanned = false;
     const options: scanBarcode.ScanOptions = {
       enableMultiMode: false,
       enableAlbum: true,
@@ -40,59 +51,45 @@ export struct ScannerPage {
           resolve(value);
         });
       });
+      if (!this.visible) { return; }
       const value: string = result.originalValue;
+      scanned = true;
       if (value.startsWith('otpauth-migration://offline')) {
-        const codes: Code[] = GoogleAuthImport.importFromMigrationUri(value);
-        for (let i = 0; i < codes.length; i++) {
-          await addCodeFromScan(codes[i], false);
+        const codes = this.tracker.add(GoogleAuthImport.parseMigration(value));
+        if (codes === undefined) {
+          this.progress = S.googleBatch(`${this.tracker.received()}/${this.tracker.batchSize}`);
+          return;
         }
-        if (codes.length === 0) {
-          Toast.show(S.invalidQRCode());
-        } else {
-          Toast.show(S.importedCount(codes.length));
-        }
+        const count = await ImportService.saveImportedCodes(codes);
+        if (count > 0) { AuthenticatorService.instance.onlineSync(); }
+        Toast.show(S.importedCount(count));
       } else {
-        const code: Code = Code.fromOTPAuthUrl(value);
-        await addCodeFromScan(code, false);
+        if (this.tracker.received() > 0) { throw new Error('Different export'); }
+        await addCodeFromScan(Code.fromOTPAuthUrl(value), false);
       }
-    } catch (e) {
-      // Cancelled scans throw; only surface parse failures as invalid QR.
-      const msg = (e as Error).message;
-      if (msg !== undefined && (msg.includes('secret') || msg.includes('Unsupported format'))) {
-        Toast.show(S.invalidQRCode());
-      }
+      if (this.visible) { Router.back(); }
+    } catch (_error) {
+      if (scanned && this.visible) { Toast.show(S.invalidQRCode()); }
+      if (this.visible) { this.progress = this.tracker.received() > 0 ?
+        S.googleBatch(`${this.tracker.received()}/${this.tracker.batchSize}`) : S.scanACode(); }
     } finally {
       this.scanning = false;
-      Router.back();
     }
   }
 
   build() {
     Column() {
-      Row() {
-        Text('←')
-          .fontSize(18)
-          .onClick(() => {
-            Router.back();
-          })
-        Text(S.scan())
-          .fontSize(18)
-          .fontWeight(FontWeight.Bold)
-          .margin({ left: 12 })
-      }
-      .width('100%')
-      .height(52)
-      .padding({ left: 8, right: 16 })
+      PageHeader({ title: S.scan(), onBack: () => { Router.back(); } })
 
       Column() {
-        Text(S.scanACode())
+        Text(this.progress || S.scanACode())
           .fontSize(15)
           .fontColor('#8A8A8E')
-        LoadingProgress()
-          .width(36)
-          .height(36)
-          .color('#4E5BA6')
-          .margin({ top: 16 })
+        if (this.scanning) {
+          LoadingProgress().width(36).height(36)
+        } else {
+          Button(S.scan()).onClick(() => { this.startScan(); })
+        }
       }
       .width('100%')
       .layoutWeight(1)
