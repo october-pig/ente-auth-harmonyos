@@ -6,7 +6,7 @@
 
 **非官方社区移植项目，与 Ente 无隶属关系，未经 Ente 背书。**
 
-**当前为 Alpha 开发分支。** 本页介绍 `main` 分支的源码。[v0.1.0-alpha 下载包](docs/RELEASE_NOTES.md)尚未包含本轮更新。使用重要账户前，请保留经过验证的备份与账户恢复信息。
+**v0.2.0-alpha** 是面向开发者和测试者的[预发布版本](docs/RELEASE_NOTES.md)。HAP 未签名，真机安装前需自行签名。使用重要账户前，请保留经过验证的备份与其他账户恢复方式。
 
 ## 应用截图
 
@@ -89,13 +89,11 @@ HOST 测试使用平台模型执行生产逻辑，不能证明真实 HUKS、数�
 
 ## 下载与安装
 
-首个预发布版本为 **v0.1.0-alpha**。下载地址和校验和见
-[GitHub Release](https://github.com/october-pig/ente-auth-harmonyos/releases/tag/v0.1.0-alpha)。
+[下载 v0.2.0-alpha](https://github.com/october-pig/ente-auth-harmonyos/releases/tag/v0.2.0-alpha)
 
-- `ente-auth-harmonyos-v0.1.0-alpha-unsigned.hap`：供开发者和测试者使用的
-  **无签名构建产物，不能直接安装到任意鸿蒙真机**。
-- `SHA256SUMS.txt`：该 HAP 的 SHA-256 校验和。
-- GitHub 自动提供对应标签的源码 ZIP 和 tar.gz。
+- `ente-auth-harmonyos-v0.2.0-alpha-unsigned.hap` 为**无签名安装包**，不能直接安装到普通鸿蒙真机。
+- `SHA256SUMS.txt` 可用于核对下载文件的 SHA-256 校验值。
+- GitHub 提供对应版本的源码 ZIP 和 tar.gz。
 
 真机测试请使用自己的华为开发者身份，通过 DevEco Studio 或华为官方支持的
 流程构建和签名。调试签名受 Profile 中登记设备的限制，维护者设备可安装

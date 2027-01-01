@@ -1,34 +1,38 @@
-# v0.1.0-alpha
+# v0.2.0-alpha
 
-**Alpha / Work in Progress. Unofficial community HarmonyOS port, not affiliated
-with or endorsed by Ente.** This is an Alpha prerelease, not a production-ready
-or independently audited authenticator.
+[Download the prerelease](https://github.com/october-pig/ente-auth-harmonyos/releases/tag/v0.2.0-alpha)
+or read the [previous release notes](https://github.com/october-pig/ente-auth-harmonyos/blob/v0.1.0-alpha/docs/RELEASE_NOTES.md).
 
-Native Home/Login/Settings, Ente account sessions, OTP, cloud sync, offline mode,
-migration, QR and selected import/export flows are included. See [FEATURES.md](FEATURES.md)
-for incomplete features, especially missing BIP39 mnemonic recovery, app lock,
-passkeys and in-app language/theme selection.
+This unofficial community port is independent of Ente. It is Alpha software
+and has not had an independent security audit.
 
-## Release assets
+## Changes since v0.1.0-alpha
 
-- `ente-auth-harmonyos-v0.1.0-alpha-unsigned.hap`: compiled unsigned HAP,
-  **not directly installable on a physical phone**.
-- `SHA256SUMS.txt`: the SHA-256 of that exact HAP.
+- Account settings now include session controls, email and password changes,
+  recovery key display and a passkey handoff. App lock supports a PIN,
+  password or supported device authentication.
+- The full English BIP39 wordlist and 24-word parsing are included. Keep a
+  verified backup and another recovery method. End-to-end recovery, live
+  passkeys and hardware biometrics still need device testing.
+- Encrypted local backups can run manually or daily. File operations are
+  asynchronous. Import options include multi-frame Google migration, 2FAS,
+  Aegis, andOTP, Proton Authenticator, OTP Auth and Open Authenticator.
+- Home and Settings add tag ordering, temporary code reveal, timed sharing,
+  language and theme choices. Supported API 26 devices offer launcher icons.
+- Linked websites can be searched locally. Website icons default to off.
+  Enabling downloads sends chosen icon domains to `icons.ente.com`.
+- Watch compatibility and connection checks are available. A watch connection
+  is unverified. Watch sync and systemwide OTP autofill remain unavailable.
 
-GitHub generates the source ZIP and tar.gz from the release tag; no duplicate
-source archive is uploaded. The matching source contains AGPL and third-party
-notices, including the packaged C++ runtime notices.
+## Download and installation
 
-The HAP targets HarmonyOS SDK 26.0.0 with compatibility 6.1.0(23), and packages
-`libentecrypto.so` for arm64-v8a and x86_64. It contains no developer debug signing
-profile or private signing identity. No separate unregistered-device installation
-has been verified. Build from source and configure your own supported signing
-identity as described in [BUILDING.md](BUILDING.md).
+The `ente-auth-harmonyos-v0.2.0-alpha-unsigned.hap` attachment is **unsigned**.
+Use [DevEco Studio with your own signing identity](BUILDING.md) for physical
+devices. Keep the same signing identity when updating an existing installation.
+Back up your codes before making changes.
 
-The [GitHub release](https://github.com/october-pig/ente-auth-harmonyos/releases/tag/v0.1.0-alpha)
-records the exact public source commit, current verification results and HAP hash.
-Unsigned compilation does not prove device installation, UI acceptance or all
-account-recovery paths. In particular, **24-word BIP39 recovery is unavailable**;
-hexadecimal recovery lacks complete device verification. App lock/biometric
-unlock and passkey completion are not implemented. Some imports, in-app language/
-theme selection and secondary-page localization/UI work remain incomplete.
+The build targets SDK 26, supports API 23 and later, and packages arm64-v8a
+and x86_64 libraries. Download the HAP and `SHA256SUMS.txt` together, then run
+`shasum -a 256 -c SHA256SUMS.txt` from their directory. The tag provides
+matching source, [license](../LICENSE) and [component notices](../THIRD_PARTY_NOTICES.md).
+See [verification scope](TESTING.md) for test and device limitations.

@@ -4,7 +4,7 @@ This is Alpha software and has not received an independent security audit.
 Automated tests and selected device checks are useful evidence, not a security
 certification. App lock is optional. Hiding codes alone does not lock the app.
 Keep verified backups and independent recovery information. The v0.1.0-alpha
-download lacks working 24-word recovery. The development branch includes the
+download lacks working 24-word recovery. v0.2.0-alpha includes the
 English wordlist and parsing, with full device and account validation outstanding.
 
 Website icons default to off. Enabling them sends the selected icon domain to

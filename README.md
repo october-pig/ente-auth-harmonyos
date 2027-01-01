@@ -6,9 +6,9 @@ Native ArkTS / ArkUI HarmonyOS port of the open-source Ente Auth client.
 
 **Unofficial community port. Not affiliated with or endorsed by Ente.**
 
-**Alpha development branch.** This page describes `main`. The downloadable
-[v0.1.0-alpha build](docs/RELEASE_NOTES.md) predates these updates. Keep a
-verified backup and recovery information before trying the app with important accounts.
+**v0.2.0-alpha** is a [developer prerelease](docs/RELEASE_NOTES.md).
+The HAP is unsigned. Keep a verified backup and independent recovery information
+before trying the app with important accounts.
 
 ## Screenshots
 
@@ -90,10 +90,9 @@ has not undergone an independent security audit.
 
 ## Releases and installation
 
-The first Alpha release is **v0.1.0-alpha**. Source builds with your own signing
-identity are the supported path for physical-device testing. An optional
-`*-unsigned.hap` download is a build artifact, **not a ready-to-install phone
-package**. No universal sideload or AppGallery distribution claim is made.
+Download **v0.2.0-alpha** for testing. The HAP is **unsigned**. Physical
+devices require a compatible signing identity. Follow the
+[build and signing instructions](docs/BUILDING.md) in DevEco Studio.
 See [release notes](docs/RELEASE_NOTES.md) for artifact names and limitations.
 Downloads and checksums are provided on the
-[GitHub prerelease page](https://github.com/october-pig/ente-auth-harmonyos/releases/tag/v0.1.0-alpha).
+[GitHub prerelease page](https://github.com/october-pig/ente-auth-harmonyos/releases/tag/v0.2.0-alpha).

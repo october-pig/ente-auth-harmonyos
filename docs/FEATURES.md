@@ -1,7 +1,7 @@
 # Feature status
 
-This matrix covers the development branch. For the earlier download, see
-[release notes](RELEASE_NOTES.md). See [TESTING.md](TESTING.md) for verification limits.
+This matrix covers v0.2.0-alpha. See [release notes](RELEASE_NOTES.md) for
+the update summary and [TESTING.md](TESTING.md) for verification limits.
 
 | Area | Status | Scope / limitation |
 | --- | --- | --- |
