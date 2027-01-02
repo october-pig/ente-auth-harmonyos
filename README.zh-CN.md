@@ -6,7 +6,7 @@
 
 **非官方社区移植项目，与 Ente 无隶属关系，未经 Ente 背书。**
 
-**v0.2.0-alpha** 是面向开发者和测试者的[预发布版本](docs/RELEASE_NOTES.md)。HAP 未签名，真机安装前需自行签名。使用重要账户前，请保留经过验证的备份与其他账户恢复方式。
+**v0.3.0-alpha** 是面向开发者和测试者的[预发布版本](docs/RELEASE_NOTES.md)。HAP 未签名，真机安装前需自行签名。使用重要账户前，请保留经过验证的备份与其他账户恢复方式。
 
 ## 应用截图
 
@@ -14,6 +14,7 @@
 
 ## 功能与限制
 
+- 首页分组显示验证码，使用圆环倒计时。常规和紧凑模式都可以复制下一枚验证码。
 - 支持搜索、标签排序、置顶、回收站、二维码分享和限时验证码链接。
 - 支持 Ente 账户登录、在线同步、离线加密存储及离线到在线迁移。
 - 支持 TOTP / HOTP、多帧二维码导入、多种验证器格式和加密本地备份。
@@ -89,9 +90,9 @@ HOST 测试使用平台模型执行生产逻辑，不能证明真实 HUKS、数�
 
 ## 下载与安装
 
-[下载 v0.2.0-alpha](https://github.com/october-pig/ente-auth-harmonyos/releases/tag/v0.2.0-alpha)
+[下载 v0.3.0-alpha](https://github.com/october-pig/ente-auth-harmonyos/releases/tag/v0.3.0-alpha)
 
-- `ente-auth-harmonyos-v0.2.0-alpha-unsigned.hap` 为**无签名安装包**，不能直接安装到普通鸿蒙真机。
+- `ente-auth-harmonyos-v0.3.0-alpha-unsigned.hap` 为**无签名安装包**，不能直接安装到普通鸿蒙真机。
 - `SHA256SUMS.txt` 可用于核对下载文件的 SHA-256 校验值。
 - GitHub 提供对应版本的源码 ZIP 和 tar.gz。
 

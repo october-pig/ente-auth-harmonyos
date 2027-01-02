@@ -6,7 +6,7 @@ Native ArkTS / ArkUI HarmonyOS port of the open-source Ente Auth client.
 
 **Unofficial community port. Not affiliated with or endorsed by Ente.**
 
-**v0.2.0-alpha** is a [developer prerelease](docs/RELEASE_NOTES.md).
+**v0.3.0-alpha** is a [developer prerelease](docs/RELEASE_NOTES.md).
 The HAP is unsigned. Keep a verified backup and independent recovery information
 before trying the app with important accounts.
 
@@ -17,6 +17,7 @@ screenshots are included in this source distribution.
 
 ## Features and limitations
 
+- Grouped code list, countdown rings, and next-code copying in both regular and compact layouts.
 - Search, tag ordering, pinning, trash, QR sharing and time-limited code links.
 - Ente sessions, online sync, encrypted offline storage and offline-to-online migration.
 - TOTP/HOTP, multi-frame QR import, additional authenticator formats and encrypted local backups.
@@ -90,9 +91,9 @@ has not undergone an independent security audit.
 
 ## Releases and installation
 
-Download **v0.2.0-alpha** for testing. The HAP is **unsigned**. Physical
+Download **v0.3.0-alpha** for testing. The HAP is **unsigned**. Physical
 devices require a compatible signing identity. Follow the
 [build and signing instructions](docs/BUILDING.md) in DevEco Studio.
 See [release notes](docs/RELEASE_NOTES.md) for artifact names and limitations.
 Downloads and checksums are provided on the
-[GitHub prerelease page](https://github.com/october-pig/ente-auth-harmonyos/releases/tag/v0.2.0-alpha).
+[GitHub prerelease page](https://github.com/october-pig/ente-auth-harmonyos/releases/tag/v0.3.0-alpha).

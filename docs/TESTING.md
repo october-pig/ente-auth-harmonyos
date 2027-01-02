@@ -19,7 +19,21 @@ not accounts. `tools/host-tests/gen-fixtures.mjs` documents their generation.
 Randomized encryption fixtures are checked by decryption where appropriate.
 Do not replace these with real exports or QR data.
 
-## Development branch checks
+## v0.3.0-alpha verification scope
+
+The UI regression tests check that recovery words can reflow and that compact
+mode retains the next-code action. The API 26 emulator used an isolated test
+app with synthetic data to check the production controls at 320, 360 and 440 vp.
+The clipboard test used a test sink to compare the tapped value with the preview.
+These component tests do not exercise recovery with a real account.
+
+A separately signed debug build of the redesigned UI updated an existing
+installation on a HUAWEI Mate 80 Pro Max and launched in the foreground.
+This verifies startup only. The public unsigned release HAP was not installed
+on that phone. See the [release](https://github.com/october-pig/ente-auth-harmonyos/releases/tag/v0.3.0-alpha)
+for the build results and outstanding diagnostics.
+
+## v0.2.0-alpha checks
 
 A fresh checkout with the proposed source changes passed 639 host tests in
 102 suites across 26 files. Syntax and import checks passed for 63 files.

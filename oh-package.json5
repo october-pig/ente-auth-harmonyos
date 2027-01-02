@@ -1,7 +1,7 @@
 {
   "modelVersion": "26.0.0",
   "name": "ente-auth-harmonyos",
-  "version": "0.2.0-alpha",
+  "version": "0.3.0-alpha",
   "description": "Ente Auth for HarmonyOS — unofficial native HarmonyOS port of Ente Auth.",
   "license": "AGPL-3.0",
   "author": "october-pig",

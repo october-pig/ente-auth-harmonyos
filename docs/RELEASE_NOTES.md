@@ -1,38 +1,34 @@
-# v0.2.0-alpha
+# v0.3.0-alpha
 
-[Download the prerelease](https://github.com/october-pig/ente-auth-harmonyos/releases/tag/v0.2.0-alpha)
-or read the [previous release notes](https://github.com/october-pig/ente-auth-harmonyos/blob/v0.1.0-alpha/docs/RELEASE_NOTES.md).
+[Download the prerelease](https://github.com/october-pig/ente-auth-harmonyos/releases/tag/v0.3.0-alpha)
+or read the [previous release notes](https://github.com/october-pig/ente-auth-harmonyos/blob/v0.2.0-alpha/docs/RELEASE_NOTES.md).
 
-This unofficial community port is independent of Ente. It is Alpha software
-and has not had an independent security audit.
+This unofficial HarmonyOS port is independent of Ente. It remains Alpha software
+and has not received an independent security audit.
 
-## Changes since v0.1.0-alpha
+## Changes since v0.2.0-alpha
 
-- Account settings now include session controls, email and password changes,
-  recovery key display and a passkey handoff. App lock supports a PIN,
-  password or supported device authentication.
-- The full English BIP39 wordlist and 24-word parsing are included. Keep a
-  verified backup and another recovery method. End-to-end recovery, live
-  passkeys and hardware biometrics still need device testing.
-- Encrypted local backups can run manually or daily. File operations are
-  asynchronous. Import options include multi-frame Google migration, 2FAS,
-  Aegis, andOTP, Proton Authenticator, OTP Auth and Open Authenticator.
-- Home and Settings add tag ordering, temporary code reveal, timed sharing,
-  language and theme choices. Supported API 26 devices offer launcher icons.
-- Linked websites can be searched locally. Website icons default to off.
-  Enabling downloads sends chosen icon domains to `icons.ente.com`.
-- Watch compatibility and connection checks are available. A watch connection
-  is unverified. Watch sync and systemwide OTP autofill remain unavailable.
+- Home groups pinned codes and uses circular countdowns, aligned digits,
+  expiration cues and inline feedback when copying the current code.
+- Light and dark themes now share consistent controls across sign-in,
+  settings, account management, import, export and editing.
+- Brand icons adapt to the theme. Unmatched entries use initials.
+- Long recovery words now reflow in a numbered grid without ellipses.
+- Compact mode keeps the next time-based code visible and tappable.
+  Copying it gives a separate confirmation from copying the current code.
 
-## Download and installation
+## Installation
 
-The `ente-auth-harmonyos-v0.2.0-alpha-unsigned.hap` attachment is **unsigned**.
-Use [DevEco Studio with your own signing identity](BUILDING.md) for physical
-devices. Keep the same signing identity when updating an existing installation.
-Back up your codes before making changes.
+The attachment `ente-auth-harmonyos-v0.3.0-alpha-unsigned.hap` is **unsigned**.
+For physical devices, [build and sign with DevEco Studio](BUILDING.md).
+Keep the same signing identity for updates. Verify your backup and keep a
+separate recovery method before upgrading. Do not uninstall an existing
+authenticator to resolve a signing mismatch without first securing your data.
 
-The build targets SDK 26, supports API 23 and later, and packages arm64-v8a
-and x86_64 libraries. Download the HAP and `SHA256SUMS.txt` together, then run
-`shasum -a 256 -c SHA256SUMS.txt` from their directory. The tag provides
-matching source, [license](../LICENSE) and [component notices](../THIRD_PARTY_NOTICES.md).
-See [verification scope](TESTING.md) for test and device limitations.
+The build targets SDK 26 with minimum API 23 and includes arm64-v8a and x86_64.
+Download the HAP and `SHA256SUMS.txt` to one directory. On macOS run
+`shasum -a 256 -c SHA256SUMS.txt` there to check the download.
+
+See [test coverage](TESTING.md), [feature limits](FEATURES.md) and
+[third-party notices](../THIRD_PARTY_NOTICES.md). Full account recovery,
+live passkeys, hardware biometrics and connected watches still need testing.
