@@ -4,16 +4,28 @@ import { AccountSettingsService, ActiveSession, EmailMfa } from '../account/Acco
 import { isValidEmail } from '../utils/Clipboard';
 import { ConfirmDialog } from './HomePage';
 import { estimatePasswordStrength, MILD_STRENGTH_THRESHOLD } from './OnboardingFlow';
-import { PageHeader, BusyButton } from '../components/NativeControls';
+import {
+  BusyButton,
+  CalloutBanner,
+  EmptyStateView,
+  FormFieldLabel,
+  InsetDivider,
+  MnemonicGrid,
+  PageHeader,
+  PasswordStrengthBar,
+  SectionHeader,
+} from '../components/NativeControls';
 import { UserService } from '../account/UserService';
 import { S } from '../app/AppStrings';
 import { Router } from './Router';
 import { Toast } from '../utils/Toast';
 import { EventBus, Events } from '../events/EventBus';
 import { AuthenticatorService } from '../services/AuthenticatorService';
+import { LayoutMetrics, Radius, Space, TypeScale } from '../theme/DesignTokens';
 
 @Component
 export struct AccountPasswordPage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   @Prop isReset: boolean = false;
   @State current: string = '';
   @State replacement: string = '';
@@ -27,33 +39,99 @@ export struct AccountPasswordPage {
 
   build() {
     Column() {
-      if (!this.isReset) {
-        PageHeader({ title: S.changePassword(), backEnabled: !this.busy, onBack: () => { Router.back(); } })
-      }
+      PageHeader({
+        title: this.isReset ? S.recoveredResetPassword() : S.changePassword(),
+        showBack: !this.isReset,
+        backEnabled: !this.busy,
+        onBack: () => { Router.back(); },
+      })
+
       Scroll() {
-        Column({ space: 16 }) {
-          if (this.isReset) {
-            Text(S.recoveredResetPassword()).fontSize(22).fontWeight(FontWeight.Bold)
-          } else {
-            TextInput({ text: this.current, placeholder: S.currentPassword() })
-              .type(InputType.Password).enabled(!this.busy)
-              .onChange((text: string) => { this.current = text; })
+        Column({ space: Space.md }) {
+          Column() {
+            if (!this.isReset) {
+              FormFieldLabel({ label: S.currentPassword(), topMargin: 0 })
+              TextInput({ text: this.current, placeholder: S.currentPassword() })
+                .height(LayoutMetrics.inputHeight)
+                .borderRadius(Radius.control)
+                .backgroundColor($r('app.color.surface_secondary'))
+                .fontColor($r('app.color.text_primary'))
+                .placeholderColor($r('app.color.text_tertiary'))
+                .type(InputType.Password)
+                .enabled(!this.busy)
+                .onChange((text: string) => { this.current = text; })
+            }
+
+            FormFieldLabel({ label: S.newPassword(), topMargin: this.isReset ? 0 : 14 })
+            TextInput({ text: this.replacement, placeholder: S.newPassword() })
+              .height(LayoutMetrics.inputHeight)
+              .borderRadius(Radius.control)
+              .backgroundColor($r('app.color.surface_secondary'))
+              .fontColor($r('app.color.text_primary'))
+              .placeholderColor($r('app.color.text_tertiary'))
+              .type(InputType.Password)
+              .enabled(!this.busy)
+              .onChange((text: string) => { this.replacement = text; })
+
+            PasswordStrengthBar({
+              strength: estimatePasswordStrength(this.replacement),
+              visible: this.replacement.length > 0,
+            })
+
+            FormFieldLabel({ label: S.confirmPassword(), topMargin: 14 })
+            TextInput({ text: this.confirmation, placeholder: S.confirmPassword() })
+              .height(LayoutMetrics.inputHeight)
+              .borderRadius(Radius.control)
+              .backgroundColor($r('app.color.surface_secondary'))
+              .fontColor($r('app.color.text_primary'))
+              .placeholderColor($r('app.color.text_tertiary'))
+              .type(InputType.Password)
+              .enabled(!this.busy)
+              .onChange((text: string) => { this.confirmation = text; })
           }
-          TextInput({ text: this.replacement, placeholder: S.newPassword() })
-            .type(InputType.Password).enabled(!this.busy)
-            .onChange((text: string) => { this.replacement = text; })
-          TextInput({ text: this.confirmation, placeholder: S.confirmPassword() })
-            .type(InputType.Password).enabled(!this.busy)
-            .onChange((text: string) => { this.confirmation = text; })
-          Row({ space: 8 }) {
-            Text(S.signOutOtherDevices()).layoutWeight(1)
-            Toggle({ type: ToggleType.Switch, isOn: this.otherDevices }).enabled(!this.busy)
+          .width('100%')
+          .padding(Space.md)
+          .borderRadius(Radius.group)
+          .backgroundColor($r('app.color.surface'))
+
+          Row({ space: 12 }) {
+            Text(S.signOutOtherDevices())
+              .fontSize(TypeScale.body)
+              .fontColor($r('app.color.text_primary'))
+              .layoutWeight(1)
+            Toggle({ type: ToggleType.Switch, isOn: this.otherDevices })
+              .selectedColor($r('app.color.accent_fill'))
+              .enabled(!this.busy)
               .onChange((selected: boolean) => { this.otherDevices = selected; })
-          }.width('100%')
-          BusyButton({ label: S.save(), busy: this.busy, onAction: () => { this.submit(); } })
-        }.width('100%').constraintSize({ maxWidth: 520 }).padding(24)
-      }.layoutWeight(1).width('100%').align(Alignment.Top)
-    }.width('100%').height('100%').backgroundColor($r('app.color.page'))
+          }
+          .width('100%')
+          .padding({ left: Space.md, right: Space.md, top: 12, bottom: 12 })
+          .borderRadius(Radius.group)
+          .backgroundColor($r('app.color.surface'))
+
+          BusyButton({
+            label: S.save(),
+            busy: this.busy,
+            onAction: () => { this.submit(); },
+          })
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: LayoutMetrics.formMaxWidth })
+        .padding({
+          left: LayoutMetrics.pageGutter,
+          right: LayoutMetrics.pageGutter,
+          top: Space.xs,
+          bottom: Space.xl + this.getUIContext().px2vp(this.bottomPx),
+        })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor($r('app.color.page'))
   }
 
   private async submit(): Promise<void> {
@@ -92,6 +170,7 @@ export struct AccountPasswordPage {
 
 @Component
 export struct AccountSettingsPage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   @StorageProp('appInBackground') @Watch('conceal') inBackground: boolean = false;
   private verificationEpoch: number = 0;
 
@@ -139,6 +218,11 @@ export struct AccountSettingsPage {
     return this.mode === 'account-sessions' ? S.activeSessions() : S.emailVerification();
   }
 
+  private selectedReasonLabel(): string {
+    const labels: string[] = [S.deleteMissing(), S.deleteBehaviour(), S.deleteAnother(), S.deleteOther()];
+    return this.reason >= 0 && this.reason < labels.length ? labels[this.reason] : S.deleteReason();
+  }
+
   private async run(operation: () => Promise<void>): Promise<void> {
     if (this.busy) { return; }
     this.busy = true;
@@ -167,82 +251,358 @@ export struct AccountSettingsPage {
 
   build() {
     Column() {
-      PageHeader({ title: this.title(), onBack: () => { Router.back(); } })
+      PageHeader({
+        title: this.title(),
+        backEnabled: !this.busy,
+        onBack: () => { Router.back(); },
+      })
+
       Scroll() {
-        Column({ space: 16 }) {
+        Column({ space: Space.md }) {
           if (!this.verified) {
-            TextInput({ text: this.password, placeholder: S.currentPassword() }).type(InputType.Password)
-              .onChange((value: string) => { this.password = value; })
-            Button(S.verify()).enabled(!this.busy && !!this.password)
-              .onClick(() => { this.run(() => this.verify()); })
+            CalloutBanner({
+              message: S.verifyIdentityHint(),
+              tone: this.mode === 'account-delete' ? 'danger' : 'info',
+              symbol: $r('sys.symbol.lock_shield'),
+            })
+
+            Column() {
+              FormFieldLabel({ label: S.currentPassword(), topMargin: 0 })
+              TextInput({ text: this.password, placeholder: S.currentPassword() })
+                .height(LayoutMetrics.inputHeight)
+                .borderRadius(Radius.control)
+                .backgroundColor($r('app.color.surface_secondary'))
+                .fontColor($r('app.color.text_primary'))
+                .placeholderColor($r('app.color.text_tertiary'))
+                .type(InputType.Password)
+                .enabled(!this.busy)
+                .onChange((value: string) => { this.password = value; })
+                .onSubmit(() => {
+                  if (this.password.length > 0) { this.run(() => this.verify()); }
+                })
+            }
+            .width('100%')
+            .padding(Space.md)
+            .borderRadius(Radius.group)
+            .backgroundColor($r('app.color.surface'))
+
+            BusyButton({
+              label: S.verify(),
+              busy: this.busy,
+              buttonEnabled: !!this.password,
+              onAction: () => { this.run(() => this.verify()); },
+            })
           } else if (this.mode === 'account-recovery') {
-            Text(S.recoveryKeyDescription())
-            Text(this.phrase).fontSize(20)
+            CalloutBanner({
+              message: S.recoveryKeyDescription(),
+              tone: 'warning',
+              symbol: $r('sys.symbol.key_shield'),
+            })
+            MnemonicGrid({ phrase: this.phrase })
           } else if (this.mode === 'account-passkeys') {
-            Button(S.openPasskey()).enabled(!this.busy).onClick(() => { this.run(async () => {
-              const link = await this.service.passkeyManagementLink();
-              if (this.visible && !this.inBackground) { await (getContext(this) as common.UIAbilityContext).openLink(link); }
-            }); })
+            CalloutBanner({
+              message: S.passkeyInstructions(),
+              tone: 'info',
+              symbol: $r('sys.symbol.key_shield'),
+            })
+            BusyButton({
+              label: S.openPasskey(),
+              busy: this.busy,
+              onAction: () => {
+                this.run(async () => {
+                  const link = await this.service.passkeyManagementLink();
+                  if (this.visible && !this.inBackground) {
+                    await (getContext(this) as common.UIAbilityContext).openLink(link);
+                  }
+                });
+              },
+            })
           } else if (this.mode === 'account-delete') {
-            Text(S.deleteWarning())
+            CalloutBanner({
+              message: S.deleteWarning(),
+              tone: 'danger',
+              symbol: $r('sys.symbol.exclamationmark_triangle'),
+            })
+
             if (this.counts.length === 3) {
-              Text(S.deletePhotos(this.counts[0]))
-              Text(S.deleteCodes(this.counts[1]))
-              Text(S.deleteLocker(this.counts[2]))
-            }
-            Select([{ value: S.deleteMissing() }, { value: S.deleteBehaviour() }, { value: S.deleteAnother() },
-              { value: S.deleteOther() }]).value(S.deleteReason()).onSelect((index: number) => { this.reason = index; })
-            TextInput({ text: this.feedback, placeholder: S.deleteFeedback() }).onChange((v: string) => { this.feedback = v; })
-            TextInput({ text: this.acknowledged, placeholder: S.confirmAccountEmail() })
-              .onChange((v: string) => { this.acknowledged = v.trim(); })
-            Button(S.deleteAccount()).enabled(!this.busy && this.reason >= 0 &&
-              this.acknowledged === Configuration.instance.getEmail()).backgroundColor($r('app.color.danger'))
-              .onClick(() => { this.run(async () => {
-                if (await ConfirmDialog.show(S.deleteAccount(), S.deleteWarning(), S.delete())) {
-                  await this.service.deleteAccount(this.reasons[this.reason], this.feedback);
+              Column() {
+                Row() {
+                  Text(S.deletePhotos(this.counts[0]))
+                    .fontSize(15)
+                    .fontColor($r('app.color.text_primary'))
+                    .fontFeature('"tnum" 1')
                 }
-              }); })
+                .width('100%')
+                .padding({ left: Space.md, right: Space.md, top: 12, bottom: 12 })
+                InsetDivider({ insetStart: Space.md, insetEnd: Space.md })
+                Row() {
+                  Text(S.deleteCodes(this.counts[1]))
+                    .fontSize(15)
+                    .fontColor($r('app.color.text_primary'))
+                    .fontFeature('"tnum" 1')
+                }
+                .width('100%')
+                .padding({ left: Space.md, right: Space.md, top: 12, bottom: 12 })
+                InsetDivider({ insetStart: Space.md, insetEnd: Space.md })
+                Row() {
+                  Text(S.deleteLocker(this.counts[2]))
+                    .fontSize(15)
+                    .fontColor($r('app.color.text_primary'))
+                    .fontFeature('"tnum" 1')
+                }
+                .width('100%')
+                .padding({ left: Space.md, right: Space.md, top: 12, bottom: 12 })
+              }
+              .width('100%')
+              .borderRadius(Radius.group)
+              .backgroundColor($r('app.color.surface'))
+            }
+
+            Column() {
+              FormFieldLabel({ label: S.deleteReason(), topMargin: 0 })
+              Select([
+                { value: S.deleteMissing() },
+                { value: S.deleteBehaviour() },
+                { value: S.deleteAnother() },
+                { value: S.deleteOther() },
+              ])
+                .width('100%')
+                .height(LayoutMetrics.inputHeight)
+                .borderRadius(Radius.control)
+                .backgroundColor($r('app.color.surface_secondary'))
+                .fontColor($r('app.color.text_primary'))
+                .value(this.selectedReasonLabel())
+                .onSelect((index: number) => { this.reason = index; })
+
+              FormFieldLabel({ label: S.deleteFeedback(), topMargin: 14 })
+              TextInput({ text: this.feedback, placeholder: S.deleteFeedback() })
+                .height(LayoutMetrics.inputHeight)
+                .borderRadius(Radius.control)
+                .backgroundColor($r('app.color.surface_secondary'))
+                .fontColor($r('app.color.text_primary'))
+                .placeholderColor($r('app.color.text_tertiary'))
+                .onChange((v: string) => { this.feedback = v; })
+
+              FormFieldLabel({ label: S.confirmAccountEmail(), topMargin: 14 })
+              TextInput({ text: this.acknowledged, placeholder: Configuration.instance.getEmail() ?? S.email() })
+                .height(LayoutMetrics.inputHeight)
+                .borderRadius(Radius.control)
+                .backgroundColor($r('app.color.surface_secondary'))
+                .fontColor($r('app.color.text_primary'))
+                .placeholderColor($r('app.color.text_tertiary'))
+                .type(InputType.Email)
+                .onChange((v: string) => { this.acknowledged = v.trim(); })
+            }
+            .width('100%')
+            .padding(Space.md)
+            .borderRadius(Radius.group)
+            .backgroundColor($r('app.color.surface'))
+
+            BusyButton({
+              label: S.deleteAccount(),
+              busy: this.busy,
+              destructive: true,
+              buttonEnabled: this.reason >= 0 && this.acknowledged === Configuration.instance.getEmail(),
+              onAction: () => {
+                this.run(async () => {
+                  if (await ConfirmDialog.show(S.deleteAccount(), S.deleteWarning(), S.delete())) {
+                    await this.service.deleteAccount(this.reasons[this.reason], this.feedback);
+                  }
+                });
+              },
+            })
           } else if (this.mode === 'account-email') {
-            TextInput({ text: this.email, placeholder: S.newEmail() }).enabled(!this.codeSent && !this.busy)
-              .onChange((value: string) => { this.email = value.trim(); })
-            if (this.codeSent) {
-              TextInput({ text: this.ott, placeholder: S.verificationCode() }).type(InputType.Number)
-                .onChange((value: string) => { this.ott = value.trim(); })
+            Column() {
+              FormFieldLabel({ label: S.newEmail(), topMargin: 0 })
+              TextInput({ text: this.email, placeholder: S.newEmail() })
+                .height(LayoutMetrics.inputHeight)
+                .borderRadius(Radius.control)
+                .backgroundColor($r('app.color.surface_secondary'))
+                .fontColor($r('app.color.text_primary'))
+                .placeholderColor($r('app.color.text_tertiary'))
+                .type(InputType.Email)
+                .enabled(!this.codeSent && !this.busy)
+                .onChange((value: string) => { this.email = value.trim(); })
+
+              if (this.codeSent) {
+                FormFieldLabel({ label: S.verificationCode(), topMargin: 14 })
+                TextInput({ text: this.ott, placeholder: '000000' })
+                  .height(52)
+                  .borderRadius(Radius.control)
+                  .backgroundColor($r('app.color.surface_secondary'))
+                  .fontColor($r('app.color.text_primary'))
+                  .placeholderColor($r('app.color.text_tertiary'))
+                  .type(InputType.Number)
+                  .fontSize(22)
+                  .fontWeight(FontWeight.Bold)
+                  .fontFeature('"tnum" 1')
+                  .letterSpacing(6)
+                  .textAlign(TextAlign.Center)
+                  .onChange((value: string) => { this.ott = value.trim(); })
+              }
             }
-            Button(this.codeSent ? S.verify() : S.continuePage()).enabled(!this.busy && isValidEmail(this.email))
-              .onClick(() => { this.run(async () => {
-                if (!this.codeSent) { await this.service.requestEmailCode(this.email); this.codeSent = true; }
-                else { await this.service.changeEmail(this.email, this.ott); if (this.visible) { Router.back(); } }
-              }); })
+            .width('100%')
+            .padding(Space.md)
+            .borderRadius(Radius.group)
+            .backgroundColor($r('app.color.surface'))
+
+            BusyButton({
+              label: this.codeSent ? S.verify() : S.continuePage(),
+              busy: this.busy,
+              buttonEnabled: isValidEmail(this.email),
+              onAction: () => {
+                this.run(async () => {
+                  if (!this.codeSent) { await this.service.requestEmailCode(this.email); this.codeSent = true; }
+                  else { await this.service.changeEmail(this.email, this.ott); if (this.visible) { Router.back(); } }
+                });
+              },
+            })
           } else if (this.mode === 'account-sessions') {
-            ForEach(this.sessions, (item: ActiveSession) => {
-              Column({ space: 6 }) {
-                Text(item.prettyUA).fontWeight(FontWeight.Medium)
-                Text(item.ip)
-                if (this.service.isCurrent(item)) { Text(S.currentDevice()) }
-                else {
-                  Button(S.endSession()).enabled(!this.busy).onClick(() => { this.run(async () => {
-                    if (await ConfirmDialog.show(S.endSession(), S.endSessionConfirm(), S.endSession())) {
-                      await this.service.revoke(item);
-                      this.sessions = await this.service.sessions();
+            if (this.sessions.length === 0) {
+              EmptyStateView({
+                symbol: $r('sys.symbol.phone'),
+                title: S.noResult(),
+              })
+            } else {
+              Column() {
+                ForEach(this.sessions, (item: ActiveSession, idx: number) => {
+                  Column() {
+                    Row({ space: 12 }) {
+                      Stack() {
+                        SymbolGlyph($r('sys.symbol.phone'))
+                          .fontSize(18)
+                          .fontColor([this.service.isCurrent(item) ? $r('app.color.accent') : $r('app.color.text_secondary')])
+                      }
+                      .width(38)
+                      .height(38)
+                      .borderRadius(11)
+                      .backgroundColor(this.service.isCurrent(item)
+                        ? $r('app.color.accent_surface') : $r('app.color.surface_secondary'))
+
+                      Column({ space: 3 }) {
+                        Text(item.prettyUA)
+                          .fontSize(15)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor($r('app.color.text_primary'))
+                          .width('100%')
+                        Text(item.ip)
+                          .fontSize(13)
+                          .fontColor($r('app.color.text_secondary'))
+                          .fontFeature('"tnum" 1')
+                          .width('100%')
+                      }
+                      .alignItems(HorizontalAlign.Start)
+                      .layoutWeight(1)
+
+                      if (this.service.isCurrent(item)) {
+                        Text(S.currentDevice())
+                          .fontSize(12)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor($r('app.color.accent'))
+                          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                          .borderRadius(Radius.pill)
+                          .backgroundColor($r('app.color.accent_surface'))
+                      } else {
+                        Button(S.endSession(), { type: ButtonType.Normal })
+                          .height(34)
+                          .padding({ left: 12, right: 12 })
+                          .borderRadius(Radius.sm)
+                          .fontSize(13)
+                          .fontWeight(FontWeight.Medium)
+                          .backgroundColor($r('app.color.danger_surface'))
+                          .fontColor($r('app.color.danger'))
+                          .enabled(!this.busy)
+                          .onClick(() => {
+                            this.run(async () => {
+                              if (await ConfirmDialog.show(S.endSession(), S.endSessionConfirm(), S.endSession())) {
+                                await this.service.revoke(item);
+                                this.sessions = await this.service.sessions();
+                              }
+                            });
+                          })
+                      }
                     }
-                  }); })
-                }
-              }.width('100%').padding(12)
-            }, (item: ActiveSession, index: number) => index.toString() + item.prettyUA + item.ip)
+                    .width('100%')
+                    .alignItems(VerticalAlign.Center)
+                    .padding({ left: Space.md, right: Space.md, top: 14, bottom: 14 })
+
+                    if (idx < this.sessions.length - 1) {
+                      InsetDivider({ insetStart: 66, insetEnd: Space.md })
+                    }
+                  }
+                }, (item: ActiveSession, index: number) => index.toString() + item.prettyUA + item.ip)
+              }
+              .width('100%')
+              .borderRadius(Radius.group)
+              .backgroundColor($r('app.color.surface'))
+              .clip(true)
+            }
           } else if (this.mfa !== undefined) {
-            Text(this.mfa.isEmailMFAEnabled ? S.emailMfaOn() : S.emailMfaOff())
-            if (this.mfa.isEmailMFAEnabled && !this.mfa.canDisableEmailMFA) { Text(S.emailMfaLegacy()) }
-            Button(S.emailVerification()).enabled(!this.busy && (!this.mfa.isEmailMFAEnabled || this.mfa.canDisableEmailMFA))
-              .onClick(() => { this.run(async () => {
-                if (this.mfa !== undefined && await ConfirmDialog.show(S.emailVerification(), S.emailMfaConfirm(), S.save())) {
-                  await this.service.changeEmailMfa(!this.mfa.isEmailMFAEnabled);
-                  this.mfa = await this.service.emailMfa();
+            Column({ space: 10 }) {
+              Row({ space: 10 }) {
+                Stack() {
+                  SymbolGlyph($r('sys.symbol.envelope'))
+                    .fontSize(18)
+                    .fontColor([this.mfa.isEmailMFAEnabled ? $r('app.color.success') : $r('app.color.text_secondary')])
                 }
-              }); })
+                .width(38)
+                .height(38)
+                .borderRadius(11)
+                .backgroundColor(this.mfa.isEmailMFAEnabled
+                  ? $r('app.color.success_surface') : $r('app.color.surface_secondary'))
+
+                Text(this.mfa.isEmailMFAEnabled ? S.emailMfaOn() : S.emailMfaOff())
+                  .fontSize(16)
+                  .fontWeight(600)
+                  .fontColor($r('app.color.text_primary'))
+                  .layoutWeight(1)
+              }
+              .width('100%')
+
+              if (this.mfa.isEmailMFAEnabled && !this.mfa.canDisableEmailMFA) {
+                Text(S.emailMfaLegacy())
+                  .fontSize(13)
+                  .lineHeight(19)
+                  .fontColor($r('app.color.text_secondary'))
+                  .width('100%')
+              }
+            }
+            .width('100%')
+            .padding(Space.md)
+            .borderRadius(Radius.group)
+            .backgroundColor($r('app.color.surface'))
+
+            BusyButton({
+              label: S.emailVerification(),
+              busy: this.busy,
+              buttonEnabled: !this.mfa.isEmailMFAEnabled || this.mfa.canDisableEmailMFA,
+              onAction: () => {
+                this.run(async () => {
+                  if (this.mfa !== undefined && await ConfirmDialog.show(S.emailVerification(), S.emailMfaConfirm(), S.save())) {
+                    await this.service.changeEmailMfa(!this.mfa.isEmailMFAEnabled);
+                    this.mfa = await this.service.emailMfa();
+                  }
+                });
+              },
+            })
           }
-        }.width('100%').constraintSize({ maxWidth: 540 }).padding(20)
-      }.layoutWeight(1).width('100%').align(Alignment.Top)
-    }.width('100%').height('100%')
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: LayoutMetrics.formMaxWidth })
+        .padding({
+          left: LayoutMetrics.pageGutter,
+          right: LayoutMetrics.pageGutter,
+          top: Space.xs,
+          bottom: Space.xl + this.getUIContext().px2vp(this.bottomPx),
+        })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor($r('app.color.page'))
   }
 }

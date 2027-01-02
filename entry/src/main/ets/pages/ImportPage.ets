@@ -1,11 +1,13 @@
 /**
  * ImportPage — mirror of upstream `ui/settings/data/import_page.dart` flow:
  * pick a source → pick file → parse → save codes (sync after import).
- * Formats: Plain text, Ente Auth (Encrypted), Google Authenticator,
- * Bitwarden, LastPass, Raivo OTP, 2FAS, Aegis, andOTP, Proton, OTP Auth
- * and Open Authenticator.
  */
-import { PageHeader } from '../components/NativeControls';
+import {
+  CalloutBanner,
+  InsetDivider,
+  PageHeader,
+  SectionHeader,
+} from '../components/NativeControls';
 import { promptAction } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
 import { Configuration } from '../account/Configuration';
@@ -13,55 +15,135 @@ import { ImportFileReader } from '../storage/ImportFileReader';
 import { common } from '@kit.AbilityKit';
 import { Router } from './Router.ets';
 import { S } from '../app/AppStrings';
-import { ImportService, IncorrectPasswordError, ImportEntryParseException } from '../services/ImportService';
+import { ImportService, IncorrectPasswordError } from '../services/ImportService';
 import { AuthenticatorService } from '../services/AuthenticatorService';
 import { Toast } from '../utils/Toast';
 import { GoogleAuthImport, GoogleMigrationTracker } from '../services/GoogleAuthImport';
 import { AuthenticatorImport, ImportPasswordRequired, importOtpAuth } from '../services/AuthenticatorImport';
 import { Code } from '../models/Code';
 import { promptPassword as promisePasswordImport } from '../utils/Prompts.ets';
+import { LayoutMetrics, Radius, Space, TypeScale } from '../theme/DesignTokens';
+
+class ImportSourceItem {
+  label: string;
+  kind: number;
+  badge: string;
+
+  constructor(label: string, kind: number, badge: string = '') {
+    this.label = label;
+    this.kind = kind;
+    this.badge = badge;
+  }
+}
 
 @Component
 export struct ImportPage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   @State busy: boolean = false;
+
+  private standardSources(): ImportSourceItem[] {
+    return [
+      new ImportSourceItem('Ente Auth (Encrypted)', 1, S.recommended()),
+      new ImportSourceItem(S.exportPlainTitle(), 0),
+    ];
+  }
+
+  private thirdPartySources(): ImportSourceItem[] {
+    return [
+      new ImportSourceItem('Google Authenticator', 2),
+      new ImportSourceItem('Bitwarden', 3),
+      new ImportSourceItem('LastPass Authenticator', 4),
+      new ImportSourceItem('Raivo OTP', 5),
+      new ImportSourceItem('2FAS Authenticator', 10),
+      new ImportSourceItem('Aegis Authenticator', 11),
+      new ImportSourceItem('andOTP', 12),
+      new ImportSourceItem('Proton Authenticator', 13),
+      new ImportSourceItem('OTP Auth', 14),
+      new ImportSourceItem('Open Authenticator', 15),
+    ];
+  }
 
   build() {
     Column() {
-      PageHeader({ title: S.import(), onBack: () => { Router.back(); } })
+      PageHeader({
+        title: S.import(),
+        backEnabled: !this.busy,
+        onBack: () => { Router.back(); },
+      })
 
       Scroll() {
         Column() {
-          ForEach([
-            ['Plain text', 0],
-            ['Ente Auth (Encrypted)', 1],
-            ['Google Authenticator', 2],
-            ['Bitwarden', 3],
-            ['LastPass Authenticator', 4],
-            ['Raivo OTP', 5],
-            ['2FAS Authenticator', 10],
-            ['Aegis Authenticator', 11],
-            ['andOTP', 12],
-            ['Proton Authenticator', 13],
-            ['OTP Auth', 14],
-            ['Open Authenticator', 15],
-          ] as Array<[string, number]>, (row: [string, number]) => {
-            ImportRow({
-              label: row[0],
-              kind: row[1],
-              onTap: (k: number) => {
-                this.pickAndImport(k);
-              },
-            })
-          }, (row: [string, number]) => row[0])
+          CalloutBanner({
+            message: S.importGuideHint(),
+            tone: 'info',
+            symbol: $r('sys.symbol.download'),
+          })
+
+          if (this.busy) {
+            Row({ space: 10 }) {
+              LoadingProgress().width(20).height(20).color($r('app.color.accent'))
+              Text(S.pleaseWait())
+                .fontSize(14)
+                .fontColor($r('app.color.text_secondary'))
+            }
+            .width('100%')
+            .justifyContent(FlexAlign.Center)
+            .padding({ top: Space.md })
+          }
+
+          SectionHeader({ title: S.importFromEnte() })
+          Column() {
+            ForEach(this.standardSources(), (item: ImportSourceItem, idx: number) => {
+              ImportRow({
+                label: item.label,
+                badge: item.badge,
+                kind: item.kind,
+                isLast: idx === this.standardSources().length - 1,
+                rowEnabled: !this.busy,
+                onTap: (k: number) => { this.pickAndImport(k); },
+              })
+            }, (item: ImportSourceItem) => `${item.kind}_${item.label}`)
+          }
+          .width('100%')
+          .borderRadius(Radius.group)
+          .backgroundColor($r('app.color.surface'))
+          .clip(true)
+
+          SectionHeader({ title: S.importFromOtherApps() })
+          Column() {
+            ForEach(this.thirdPartySources(), (item: ImportSourceItem, idx: number) => {
+              ImportRow({
+                label: item.label,
+                badge: item.badge,
+                kind: item.kind,
+                isLast: idx === this.thirdPartySources().length - 1,
+                rowEnabled: !this.busy,
+                onTap: (k: number) => { this.pickAndImport(k); },
+              })
+            }, (item: ImportSourceItem) => `${item.kind}_${item.label}`)
+          }
+          .width('100%')
+          .borderRadius(Radius.group)
+          .backgroundColor($r('app.color.surface'))
+          .clip(true)
         }
         .width('100%')
+        .constraintSize({ maxWidth: LayoutMetrics.listMaxWidth })
+        .padding({
+          left: LayoutMetrics.pageGutter,
+          right: LayoutMetrics.pageGutter,
+          top: Space.xs,
+          bottom: Space.xl + this.getUIContext().px2vp(this.bottomPx),
+        })
       }
       .layoutWeight(1)
+      .width('100%')
       .align(Alignment.Top)
       .scrollBar(BarState.Off)
     }
     .width('100%')
     .height('100%')
+    .backgroundColor($r('app.color.page'))
   }
 
   private async pickAndImport(kind: number): Promise<void> {
@@ -69,8 +151,13 @@ export struct ImportPage {
       return;
     }
     if (kind === 2) {
-      const choice = await promptAction.showDialog({ title: S.googleAuthenticatorName(),
-        buttons: [{ text: S.scan(), color: $r('app.color.accent') }, { text: S.importFile(), color: $r('app.color.accent') }] });
+      const choice = await promptAction.showDialog({
+        title: S.googleAuthenticatorName(),
+        buttons: [
+          { text: S.scan(), color: $r('app.color.accent') },
+          { text: S.importFile(), color: $r('app.color.accent') },
+        ],
+      });
       if (choice.index === 0) { Router.push('scanner', undefined); return; }
       if (choice.index !== 1) { return; }
     }
@@ -114,7 +201,7 @@ export struct ImportPage {
           promptAction.showDialog({
             title: S.error(),
             message: S.incorrectPasswordRetry(),
-            buttons: [{ text: S.ok(), color: '#4E5BA6' }],
+            buttons: [{ text: S.ok(), color: $r('app.color.accent') }],
           });
           return;
         }
@@ -152,7 +239,7 @@ export struct ImportPage {
     promptAction.showDialog({
       title: S.importSuccessTitle(),
       message: S.importedCount(count),
-      buttons: [{ text: S.ok(), color: '#4E5BA6' }],
+      buttons: [{ text: S.ok(), color: $r('app.color.accent') }],
     });
   }
 
@@ -173,25 +260,53 @@ export struct ImportPage {
 
 @Component
 struct ImportRow {
-  label: string = '';
-  kind: number = 0;
+  @Prop label: string = '';
+  @Prop badge: string = '';
+  @Prop kind: number = 0;
+  @Prop isLast: boolean = true;
+  @Prop rowEnabled: boolean = true;
   onTap: (kind: number) => void = (k: number) => {
   };
 
   build() {
-    Row() {
-      Text(this.label)
-        .fontSize(16)
-        .fontColor('#1A1A1A')
-        .layoutWeight(1)
-      Text('›').fontSize(15).fontColor($r('sys.color.ohos_id_color_secondary'))
+    Column() {
+      Button({ type: ButtonType.Normal }) {
+        Row({ space: 10 }) {
+          Text(this.label)
+            .fontSize(TypeScale.body)
+            .fontColor($r('app.color.text_primary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+          if (this.badge.length > 0) {
+            Text(this.badge)
+              .fontSize(11)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.accent'))
+              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+              .borderRadius(Radius.pill)
+              .backgroundColor($r('app.color.accent_surface'))
+          }
+          SymbolGlyph($r('sys.symbol.chevron_right'))
+            .fontSize(14)
+            .fontColor([$r('app.color.text_tertiary')])
+        }
+        .width('100%')
+        .padding({ left: Space.md, right: Space.md, top: 14, bottom: 14 })
+      }
+      .width('100%')
+      .constraintSize({ minHeight: LayoutMetrics.rowMinHeight })
+      .backgroundColor(Color.Transparent)
+      .enabled(this.rowEnabled)
+      .opacity(this.rowEnabled ? 1 : 0.45)
+      .onClick(() => {
+        this.onTap(this.kind);
+      })
+
+      if (!this.isLast) {
+        InsetDivider({ insetStart: Space.md, insetEnd: Space.md })
+      }
     }
-    .width('100%')
-    .height(50)
-    .padding({ left: 24, right: 24 })
-    .onClick(() => {
-      this.onTap(this.kind);
-    })
   }
 }
 

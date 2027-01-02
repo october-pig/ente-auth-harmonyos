@@ -1100,4 +1100,115 @@ export class S {
   static passwordUpdateFailed(): string {
     return S.r('passwordUpdateFailed');
   }
+  static sessionRecoveryTitle(): string {
+    return S.r('sessionRecoveryTitle');
+  }
+  static sessionRecoveryBody(): string {
+    return S.r('sessionRecoveryBody');
+  }
+  static signInOriginalAccount(): string {
+    return S.r('signInOriginalAccount');
+  }
+  static exportBackup(): string {
+    return S.r('exportBackup');
+  }
+  static exportEncryptedTitle(): string {
+    return S.r('exportEncryptedTitle');
+  }
+  static exportEncryptedDesc(): string {
+    return S.r('exportEncryptedDesc');
+  }
+  static exportPlainTitle(): string {
+    return S.r('exportPlainTitle');
+  }
+  static exportPlainDesc(): string {
+    return S.r('exportPlainDesc');
+  }
+  static exportHtmlTitle(): string {
+    return S.r('exportHtmlTitle');
+  }
+  static exportHtmlDesc(): string {
+    return S.r('exportHtmlDesc');
+  }
+  static copiedShort(): string {
+    return S.r('copiedShort');
+  }
+  static pinSectionTitle(): string {
+    return S.r('pinSectionTitle');
+  }
+  static allCodesSectionTitle(): string {
+    return S.r('allCodesSectionTitle');
+  }
+  static trashBannerHint(): string {
+    return S.r('trashBannerHint');
+  }
+  static hotpBadge(): string {
+    return S.r('hotpBadge');
+  }
+  static recommended(): string {
+    return S.r('recommended');
+  }
+  static importFromEnte(): string {
+    return S.r('importFromEnte');
+  }
+  static importFromOtherApps(): string {
+    return S.r('importFromOtherApps');
+  }
+  static importGuideHint(): string {
+    return S.r('importGuideHint');
+  }
+  static setupBrandHint(): string {
+    return S.r('setupBrandHint');
+  }
+  static setupBasicSection(): string {
+    return S.r('setupBasicSection');
+  }
+  static setupOptionalSection(): string {
+    return S.r('setupOptionalSection');
+  }
+  static setupAdvancedHint(): string {
+    return S.r('setupAdvancedHint');
+  }
+  static passwordStrengthWeak(): string {
+    return S.r('passwordStrengthWeak');
+  }
+  static passwordStrengthFair(): string {
+    return S.r('passwordStrengthFair');
+  }
+  static passwordStrengthStrong(): string {
+    return S.r('passwordStrengthStrong');
+  }
+  static cloudAccountActive(): string {
+    return S.r('cloudAccountActive');
+  }
+  static appLockUnlockHint(): string {
+    return S.r('appLockUnlockHint');
+  }
+  static verifyIdentityHint(): string {
+    return S.r('verifyIdentityHint');
+  }
+  static qrScanHint(): string {
+    return S.r('qrScanHint');
+  }
+  static backupStatusActive(): string {
+    return S.r('backupStatusActive');
+  }
+  static backupStatusInactive(): string {
+    return S.r('backupStatusInactive');
+  }
+  static backupFolderSelected(): string {
+    return S.r('backupFolderSelected');
+  }
+  static endpointHint(): string {
+    return S.r('endpointHint');
+  }
+  static settingsMoreGroup(): string {
+    return S.r('settingsMoreGroup');
+  }
+  static temporaryRevealed(): string {
+    return S.r('temporaryRevealed');
+  }
+  static preferencesGroup(): string {
+    return S.r('preferencesGroup');
+  }
 }

@@ -1,22 +1,25 @@
 import { common } from '@kit.AbilityKit';
 /**
- * CodeCard — ArkUI mirror of upstream `ui/code_widget.dart` +
- * `ui/code_timer_progress.dart`:
- *  - per-card 500 ms poller; OTP text refreshes only at period boundaries;
- *  - separate countdown bar (progress), orange below 40%;
- *  - tap copies the current OTP; long-press enters selection mode;
- *  - bullet masking when hide-codes is enabled; digit grouping 3+3 etc.
+ * CodeCard — refined native HarmonyOS authenticator row:
+ *  - single 500 ms timer per card drives both OTP boundary refresh and
+ *    smooth circular countdown ring + tabular remaining seconds;
+ *  - zero horizontal digit jitter via OpenType tabular figures (`tnum`);
+ *  - amber expiry cue in the final 5 seconds; subtle inline copied badge;
+ *  - tap copies current OTP; double-tap reveals masked code for 8 seconds;
+ *    long-press enters multi-select mode.
  */
 import { promptAction } from '@kit.ArkUI';
 import { BrandBadge } from './BrandIcon';
+import { InsetDivider } from './NativeControls';
 import { Code } from '../models/Code';
 import { OtpAlgorithm, OtpType } from '../otp/OtpTypes';
 import { getOTP, getNextTotp, millisecondsSinceEpoch } from '../otp/TotpUtil';
 import { Clipboard } from '../utils/Clipboard';
 import { S } from '../app/AppStrings';
+import { Motion, Radius, Space, TypeScale } from '../theme/DesignTokens';
 
-const POLL_MS: number = 500;
-const BAR_MS: number = 250;
+const TICK_MS: number = 500;
+const EXPIRING_SECONDS: number = 5;
 
 @Component
 export struct CodeCard {
@@ -25,19 +28,13 @@ export struct CodeCard {
   @Prop isSelected: boolean = false;
   /**
    * `@Watch` is required here, not decorative.
-   *
-   * `currentCode`/`nextCode` hold the FORMATTED (possibly masked) string, so a
-   * change to `hideCodes` cannot be reflected by re-rendering alone: the text is
-   * already a `@State` string and would only be recomputed at the next
-   * `computeCodes()` call, i.e. on the next 30-second TOTP boundary. Toggling
-   * 隐藏验证码 would appear to do nothing for up to half a minute (finding T).
-   *
-   * The raw OTP values are therefore kept so the watch can re-format at once.
+   * Re-applies masking immediately without waiting for the next TOTP window.
    */
   @Prop @Watch('onHideCodesChanged') hideCodes: boolean = false;
   @Prop accountConfigured: boolean = false;
   @Prop largeIcons: boolean = false;
   @Prop index: number = 0;
+  @Prop isLast: boolean = true;
 
   onLongPressAction: () => void = () => {
   };
@@ -48,48 +45,52 @@ export struct CodeCard {
   @State nextCode: string = '';
   @State errorText: string = '';
   @State progress: number = 1.0;
+  @State remainingSec: number = 30;
+  @State copiedFlash: boolean = false;
+  @State temporarilyRevealed: boolean = false;
   @StorageProp('appInBackground') @Watch('onHideCodesChanged') inBackground: boolean = false;
   private maskOverride: boolean = false;
   private revealTimer: number | undefined = undefined;
+  private copyFlashTimer: number | undefined = undefined;
 
   private codeTimeStep: number = -1;
   private lastRefreshTime: number = 0;
   /** Raw (unformatted) values, so masking can be re-applied without recomputing. */
   private rawCurrent: string = '';
   private rawNext: string = '';
-  private pollTimer: number | undefined = undefined;
-  private barTimer: number | undefined = undefined;
+  private tickTimer: number | undefined = undefined;
   private codePeriod: number = 30;
 
   @StorageProp('compactMode') compact: boolean = false;
 
   aboutToAppear(): void {
-    this.codePeriod = this.code.period;
+    this.codePeriod = this.code.period > 0 ? this.code.period : 30;
     this.scheduleTimers();
   }
 
   aboutToDisappear(): void {
     if (this.revealTimer !== undefined) { clearTimeout(this.revealTimer); this.revealTimer = undefined; }
+    if (this.copyFlashTimer !== undefined) { clearTimeout(this.copyFlashTimer); this.copyFlashTimer = undefined; }
     this.maskOverride = false;
-    if (this.pollTimer !== undefined) {
-      clearInterval(this.pollTimer);
-      this.pollTimer = undefined;
-    }
-    if (this.barTimer !== undefined) {
-      clearInterval(this.barTimer);
-      this.barTimer = undefined;
+    this.temporarilyRevealed = false;
+    if (this.tickTimer !== undefined) {
+      clearInterval(this.tickTimer);
+      this.tickTimer = undefined;
     }
   }
 
   private scheduleTimers(): void {
+    this.tick();
+    this.tickTimer = setInterval(() => {
+      this.tick();
+    }, TICK_MS);
+  }
+
+  private tick(): void {
     this.refreshCode();
-    this.refreshBar();
-    this.pollTimer = setInterval(() => {
-      this.refreshCode();
-    }, POLL_MS);
-    this.barTimer = setInterval(() => {
+    if (this.isTOTPCompatible()) {
       this.refreshBar();
-    }, BAR_MS);
+    }
   }
 
   private refreshCode(): void {
@@ -137,6 +138,7 @@ export struct CodeCard {
   private onHideCodesChanged(): void {
     if (this.revealTimer !== undefined) { clearTimeout(this.revealTimer); this.revealTimer = undefined; }
     this.maskOverride = false;
+    this.temporarilyRevealed = false;
     this.refreshMask();
   }
 
@@ -144,6 +146,7 @@ export struct CodeCard {
     if (this.inBackground || this.isSelectionMode) { return; }
     if (this.maskOverride) { this.onHideCodesChanged(); return; }
     this.maskOverride = true;
+    this.temporarilyRevealed = this.hideCodes;
     this.refreshMask();
     if (this.hideCodes) {
       this.revealTimer = setTimeout(() => { this.onHideCodesChanged(); }, 8000);
@@ -162,10 +165,14 @@ export struct CodeCard {
   private refreshBar(): void {
     const periodMs: number = this.codePeriod * 1000;
     const elapsed: number = millisecondsSinceEpoch() % periodMs;
-    const remaining: number = periodMs - elapsed;
-    let p: number = remaining / periodMs;
+    const remainingMs: number = periodMs - elapsed;
+    let p: number = remainingMs / periodMs;
     if (p < 0) {
       p = 0;
+    }
+    const sec: number = Math.max(1, Math.ceil(remainingMs / 1000));
+    if (sec !== this.remainingSec) {
+      this.remainingSec = sec;
     }
     this.progress = p;
   }
@@ -189,23 +196,6 @@ export struct CodeCard {
     return code;
   }
 
-  /**
-   * These are METHODS, not `get` accessors.
-   *
-   * ArkUI does not compile accessors on a `@Component struct`: `private get
-   * codeText()` evaluated to `undefined` at runtime, and `this.codeText.length`
-   * in `build()` threw `TypeError: Cannot read property length of undefined`
-   * during `initialRender`. ArkUI treats a build-time exception as fatal, so the
-   * whole app died on every cold start once the account had codes to render.
-   *
-   * DEVICE-VERIFIED crash (HUAWEI Mate 80 Pro Max, API 26):
-   *   faultlog jscrash-...-20260926211451162.log, Reason:TypeError,
-   *   exit code 254, first frame
-   *   `at anonymous entry (entry/src/main/ets/components/CodeCard.ets:191:30)`.
-   *
-   * The other two accessors did not throw but were equally broken - they were
-   * always falsy, so the sync badge and the "next code" preview never rendered.
-   */
   private codeText(): string {
     return this.currentCode;
   }
@@ -218,90 +208,215 @@ export struct CodeCard {
     return this.accountConfigured && this.code.hasSynced === false && !this.code.hasError;
   }
 
+  private isExpiringSoon(): boolean {
+    return this.isTOTPCompatible() && this.remainingSec <= EXPIRING_SECONDS;
+  }
+
+  private isMaskedNow(): boolean {
+    return this.inBackground || (this.hideCodes !== this.maskOverride);
+  }
+
+  private otpColor(): Resource {
+    if (this.errorText !== '') { return $r('app.color.danger'); }
+    if (this.copiedFlash) { return $r('app.color.success'); }
+    if (this.isExpiringSoon() && !this.isMaskedNow()) { return $r('app.color.warning'); }
+    return $r('app.color.text_primary');
+  }
+
+  private ringSize(): number {
+    return this.compact ? 28 : 34;
+  }
+
+  private dividerIndent(): number {
+    return (this.largeIcons ? 46 : 38) + 12 + Space.md;
+  }
+
+  private primaryLabel(): string {
+    if (this.code.issuer.length > 0) {
+      return this.code.issuer;
+    }
+    if (this.code.account.length > 0) {
+      return this.code.account;
+    }
+    return ' ';
+  }
+
+  private secondaryLabel(): string {
+    if (this.code.issuer.length > 0 && this.code.account.length > 0) {
+      return this.code.account;
+    }
+    return '';
+  }
+
   build() {
     Column() {
-      Progress({ value: this.progress * 100, total: 100, type: ProgressType.Linear })
-        .color(this.progress > 0.4 ? $r('app.color.accent') : $r('app.color.warning'))
-        .backgroundColor($r('sys.color.ohos_id_color_component_normal'))
-        .style({ strokeWidth: 3 }).width('100%')
+      Row() {
+        // Left: unified brand / monogram emblem
+        BrandBadge({
+          large: this.largeIcons,
+          issuer: this.code.issuer,
+          account: this.code.account,
+          source: this.code.display.iconSrc,
+          brandId: this.code.display.iconID,
+          trailingSpace: 12,
+        })
 
-      Column() {
-        // Top row: issuer + account
-        Row() {
-          BrandBadge({ large: this.largeIcons, issuer: this.code.issuer, source: this.code.display.iconSrc, brandId: this.code.display.iconID })
-          Text(this.code.issuer.length > 0 ? this.code.issuer : ' ')
-            .fontSize(17)
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('sys.color.ohos_id_color_primary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
-          if (this.code.isPinned) {
-            SymbolGlyph($r('sys.symbol.pin')).fontSize(16).fontColor([$r('app.color.accent')])
-              .accessibilityText(S.pinnedCode())
-          }
-          if (this.isSelected) {
-            SymbolGlyph($r('sys.symbol.checkmark_circle_fill')).fontSize(22).fontColor([$r('app.color.accent')])
-          }
-          if (this.showSyncIcon()) {
-            SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(16).fontColor([$r('app.color.warning')])
-              .accessibilityText(S.pendingSync())
-          }
-        }
-        .width('100%')
+        // Middle: identity + primary OTP code
+        Column() {
+          Row({ space: 6 }) {
+            Text(this.primaryLabel())
+              .fontSize(this.compact ? 14 : 15)
+              .fontWeight(600)
+              .fontColor($r('app.color.text_primary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .constraintSize({ maxWidth: '82%' })
 
-        Row() {
-          Text(this.code.account.length > 0 ? this.code.account : ' ')
-            .fontSize(14)
-            .fontColor($r('sys.color.ohos_id_color_secondary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
-        }
-        .width('100%')
-        .margin({ top: 4 })
-
-        // Bottom row: OTP + next
-        Row() {
-          Text(this.codeText().length > 0 ? this.codeText() : ' ')
-            .fontSize(32)
-            .fontFamily('monospace')
-            .minFontSize(22).maxFontSize(32).maxLines(1)
-            .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.errorText !== '' ? $r('app.color.danger') : $r('sys.color.ohos_id_color_primary'))
-            .letterSpacing(2)
-            .layoutWeight(1)
-          if (this.isTOTPCompatible() && this.nextCode !== '') {
-            Column() {
-              Text(S.nextTotpTitle())
+            if (this.code.isPinned) {
+              SymbolGlyph($r('sys.symbol.pin_fill'))
                 .fontSize(12)
-                .fontColor($r('sys.color.ohos_id_color_secondary'))
-              Text(this.nextCode)
-                .fontSize(14)
-                .fontFamily('monospace')
-                .fontColor($r('sys.color.ohos_id_color_secondary'))
+                .fontColor([$r('app.color.accent')])
+                .accessibilityText(S.pinnedCode())
             }
-            .alignItems(HorizontalAlign.End)
-            .constraintSize({ minHeight: this.compact ? 32 : 48, minWidth: 72 })
-            .justifyContent(FlexAlign.Center)
-            .onClick(() => {
-              this.copyNext();
-            })
+            if (this.showSyncIcon()) {
+              SymbolGlyph($r('sys.symbol.arrow_clockwise'))
+                .fontSize(12)
+                .fontColor([$r('app.color.warning')])
+                .accessibilityText(S.pendingSync())
+            }
+            if (this.code.type === OtpType.hotp) {
+              Text(S.hotpBadge())
+                .fontSize(10)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.text_secondary'))
+                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                .borderRadius(6)
+                .backgroundColor($r('app.color.surface_secondary'))
+            }
+            if (this.temporarilyRevealed && !this.inBackground) {
+              SymbolGlyph($r('sys.symbol.eye'))
+                .fontSize(12)
+                .fontColor([$r('app.color.accent')])
+                .accessibilityText(S.temporaryRevealed())
+            }
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+
+          if (this.secondaryLabel().length > 0) {
+            Text(this.secondaryLabel())
+              .fontSize(this.compact ? 12 : 13)
+              .fontColor($r('app.color.text_secondary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+              .margin({ top: 1 })
+          }
+
+          Row({ space: 8 }) {
+            Text(this.codeText().length > 0 ? this.codeText() : ' ')
+              .fontSize(this.compact ? TypeScale.otpCompact : TypeScale.otp)
+              .minFontSize(19)
+              .maxFontSize(this.compact ? TypeScale.otpCompact : TypeScale.otp)
+              .maxLines(1)
+              .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST)
+              .fontWeight(FontWeight.Bold)
+              .fontFeature('"tnum" 1')
+              .fontColor(this.otpColor())
+              .letterSpacing(1.2)
+              .animation({ duration: Motion.quick, curve: Curve.EaseOut })
+
+            if (this.copiedFlash) {
+              Row({ space: 3 }) {
+                SymbolGlyph($r('sys.symbol.checkmark'))
+                  .fontSize(11)
+                  .fontColor([$r('app.color.success')])
+                Text(S.copiedShort())
+                  .fontSize(11)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.success'))
+              }
+              .padding({ left: 7, right: 8, top: 3, bottom: 3 })
+              .borderRadius(Radius.pill)
+              .backgroundColor($r('app.color.success_surface'))
+              .transition(TransitionEffect.OPACITY.animation({ duration: Motion.quick }))
+            }
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .margin({ top: this.compact ? 3 : 5 })
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+
+        // Right: selection state OR countdown ring + next code preview
+        Column({ space: this.compact ? 0 : 5 }) {
+          if (this.isSelectionMode) {
+            SymbolGlyph(this.isSelected
+              ? $r('sys.symbol.checkmark_circle_fill')
+              : $r('sys.symbol.circle'))
+              .fontSize(24)
+              .fontColor([this.isSelected ? $r('app.color.accent') : $r('app.color.text_tertiary')])
+          } else if (this.isTOTPCompatible()) {
+            Stack({ alignContent: Alignment.Center }) {
+              Progress({ value: this.progress * 100, total: 100, type: ProgressType.Ring })
+                .width(this.ringSize())
+                .height(this.ringSize())
+                .color(this.isExpiringSoon() ? $r('app.color.warning') : $r('app.color.accent'))
+                .backgroundColor($r('app.color.surface_secondary'))
+                .style({ strokeWidth: 2.5, enableSmoothEffect: true })
+              Text(this.remainingSec.toString())
+                .fontSize(this.compact ? 10 : 11)
+                .fontWeight(600)
+                .fontFeature('"tnum" 1')
+                .fontColor(this.isExpiringSoon() ? $r('app.color.warning') : $r('app.color.text_secondary'))
+            }
+            .width(this.ringSize())
+            .height(this.ringSize())
+
+            if (this.nextCode !== '') {
+              Column({ space: 1 }) {
+                Text(S.nextTotpTitle())
+                  .fontSize(10)
+                  .fontColor($r('app.color.text_tertiary'))
+                Text(this.nextCode)
+                  .fontSize(12)
+                  .fontWeight(FontWeight.Medium)
+                  .fontFeature('"tnum" 1')
+                  .fontColor($r('app.color.text_secondary'))
+              }
+              .alignItems(HorizontalAlign.End)
+              .constraintSize({ minWidth: 48, minHeight: this.compact ? 32 : 40 })
+              .justifyContent(FlexAlign.Center)
+              .padding({ left: 6, right: 2, top: 2, bottom: 2 })
+              .borderRadius(Radius.xs)
+              .onClick(() => {
+                this.copyNext();
+              })
+            }
           }
         }
-        .width('100%')
-        .margin({ top: this.compact ? 2 : 10 })
+        .alignItems(HorizontalAlign.End)
+        .justifyContent(this.isSelectionMode || this.compact ? FlexAlign.Center : FlexAlign.SpaceBetween)
+        .margin({ left: Space.sm })
       }
-      .padding({ left: 16, right: 16, top: this.compact ? 4 : 14, bottom: this.compact ? 4 : 14 })
       .width('100%')
+      .alignItems(this.compact ? VerticalAlign.Center : VerticalAlign.Top)
+      .padding({
+        left: Space.md,
+        right: Space.md,
+        top: this.compact ? 9 : 12,
+        bottom: this.compact ? 9 : 12,
+      })
+
+      if (!this.isLast) {
+        InsetDivider({ insetStart: this.dividerIndent(), insetEnd: Space.md })
+      }
     }
     .width('100%')
-    .borderRadius(20)
-    .clip(true)
-    .backgroundColor(this.isSelected ? $r('app.color.accent_surface') : $r('app.color.surface'))
-    .border({ width: 2, color: this.isSelected ? $r('app.color.accent') : Color.Transparent })
-    // Resolve the double tap before copying. Copy may immediately background the app.
+    .backgroundColor(this.isSelected ? $r('app.color.accent_surface') : Color.Transparent)
+    .animation({ duration: Motion.quick, curve: Curve.EaseOut })
+    // Resolve double-tap before single-tap copy (copy may minimize the app).
     .gesture(
       GestureGroup(GestureMode.Exclusive,
         TapGesture({ count: 2 }).onAction(() => { this.toggleMask(); }),
@@ -314,11 +429,23 @@ export struct CodeCard {
     )
   }
 
+  private triggerCopiedFlash(): void {
+    if (this.copyFlashTimer !== undefined) {
+      clearTimeout(this.copyFlashTimer);
+    }
+    this.copiedFlash = true;
+    this.copyFlashTimer = setTimeout(() => {
+      this.copiedFlash = false;
+      this.copyFlashTimer = undefined;
+    }, 1500);
+  }
+
   private async copyCurrent(): Promise<void> {
     try {
       const value: string = await getOTP(this.code);
       await Clipboard.copyCode(value, getContext(this) as common.UIAbilityContext);
       if (this.onCopied !== undefined) { this.onCopied(); }
+      this.triggerCopiedFlash();
       promptAction.showToast({ message: S.copiedToClipboard() });
     } catch (e) {
     }
@@ -328,6 +455,9 @@ export struct CodeCard {
     try {
       const value: string = await getNextTotp(this.code);
       await Clipboard.copyCode(value, getContext(this) as common.UIAbilityContext);
+      // The inline flash sits beside the current code. Only show the
+      // next-code toast here so the two values cannot be mistaken.
+      this.copiedFlash = false;
       promptAction.showToast({ message: S.copiedNextToClipboard() });
     } catch (e) {
     }

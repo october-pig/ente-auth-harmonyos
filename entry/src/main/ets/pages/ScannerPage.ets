@@ -3,7 +3,7 @@
  * upstream `ui/scanner_page.dart` outcome: parse otpauth:// → add code;
  * Google Authenticator migration URIs are collected before import.
  */
-import { PageHeader } from '../components/NativeControls';
+import { BusyButton, EmptyStateView, PageHeader } from '../components/NativeControls';
 import { scanBarcode } from '@kit.ScanKit';
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -14,9 +14,11 @@ import { Toast } from '../utils/Toast';
 import { ImportService } from '../services/ImportService';
 import { AuthenticatorService } from '../services/AuthenticatorService';
 import { GoogleAuthImport, GoogleMigrationTracker } from '../services/GoogleAuthImport';
+import { Space } from '../theme/DesignTokens';
 
 @Component
 export struct ScannerPage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   @State scanning: boolean = false;
 
   private tracker: GoogleMigrationTracker = new GoogleMigrationTracker();
@@ -70,8 +72,10 @@ export struct ScannerPage {
       if (this.visible) { Router.back(); }
     } catch (_error) {
       if (scanned && this.visible) { Toast.show(S.invalidQRCode()); }
-      if (this.visible) { this.progress = this.tracker.received() > 0 ?
-        S.googleBatch(`${this.tracker.received()}/${this.tracker.batchSize}`) : S.scanACode(); }
+      if (this.visible) {
+        this.progress = this.tracker.received() > 0 ?
+          S.googleBatch(`${this.tracker.received()}/${this.tracker.batchSize}`) : S.scanACode();
+      }
     } finally {
       this.scanning = false;
     }
@@ -81,21 +85,36 @@ export struct ScannerPage {
     Column() {
       PageHeader({ title: S.scan(), onBack: () => { Router.back(); } })
 
-      Column() {
-        Text(this.progress || S.scanACode())
-          .fontSize(15)
-          .fontColor('#8A8A8E')
+      Column({ space: Space.md }) {
+        EmptyStateView({
+          symbol: $r('sys.symbol.qrcode'),
+          title: S.scanACode(),
+          message: this.progress && this.progress !== S.scanACode() ? this.progress : '',
+          accentTone: true,
+        })
         if (this.scanning) {
-          LoadingProgress().width(36).height(36)
+          LoadingProgress().width(36).height(36).color($r('app.color.accent'))
         } else {
-          Button(S.scan()).onClick(() => { this.startScan(); })
+          BusyButton({
+            label: S.scan(),
+            busy: false,
+            onAction: () => { this.startScan(); },
+          })
+            .constraintSize({ maxWidth: 240 })
         }
       }
       .width('100%')
       .layoutWeight(1)
       .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+      .padding({
+        left: Space.xl,
+        right: Space.xl,
+        bottom: Space.xl + this.getUIContext().px2vp(this.bottomPx),
+      })
     }
     .width('100%')
     .height('100%')
+    .backgroundColor($r('app.color.page'))
   }
 }

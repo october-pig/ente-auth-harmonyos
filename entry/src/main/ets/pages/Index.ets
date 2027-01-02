@@ -287,12 +287,12 @@ struct Index {
           menu: { value: [
             { content: {
               label: S.editOrder(),
-              icon: new SymbolGlyphModifier($r('sys.symbol.sort')).fontColor([$r('sys.color.ohos_id_color_primary')]),
+              icon: new SymbolGlyphModifier($r('sys.symbol.sort')).fontColor([$r('app.color.text_primary')]),
               action: () => { this.homeSortRequest++; }
             } },
             { content: {
               label: S.settings(),
-              icon: new SymbolGlyphModifier($r('sys.symbol.gearshape')).fontColor([$r('sys.color.ohos_id_color_primary')]),
+              icon: new SymbolGlyphModifier($r('sys.symbol.gearshape')).fontColor([$r('app.color.text_primary')]),
               action: () => { Router.push('settings', undefined); }
             } }
           ] }
@@ -306,8 +306,8 @@ struct Index {
           originalStyle: {
             backgroundStyle: { backgroundColor: $r('app.color.page'), maskExtraHeight: HOME_TITLE_FADE_HEIGHT },
             contentStyle: {
-              titleStyle: { mainTitleColor: $r('sys.color.ohos_id_color_primary') },
-              menuStyle: { iconColor: $r('sys.color.ohos_id_color_primary'), backgroundColor: $r('app.color.surface') }
+              titleStyle: { mainTitleColor: $r('app.color.text_primary') },
+              menuStyle: { iconColor: $r('app.color.text_primary'), backgroundColor: $r('app.color.surface') }
             }
           }
         }

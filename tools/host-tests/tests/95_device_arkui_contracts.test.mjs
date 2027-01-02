@@ -169,3 +169,25 @@ describe('device-found ArkUI contract: navDestination needs a NavDestination', (
       'the NavDestination is the root the branches live inside');
   });
 });
+
+describe('API 26 emulator regressions: recovery words and compact codes', () => {
+  it('STRUCTURAL CHECK — recovery words can reflow inside the available grid width', () => {
+    const src = readFileSync(join(ETS, 'components/NativeControls.ets'), 'utf8');
+    const grid = structBodies(src).find(s => s.name === 'MnemonicGrid')?.body;
+    assert(grid?.includes('Text(word)'), 'numbered word cells present');
+    assert(!/TextOverflow\.Ellipsis|\.maxLines\(1\)/.test(grid), 'never shorten a recovery word');
+    assert(grid.includes('BreakpointsReference.ComponentSize'), 'measure the grid after page insets');
+    assert(!/\.height\(\d+\)/.test(grid), 'let cells grow with their content');
+  });
+
+  it('STRUCTURAL CHECK — compact TOTP retains the next-code copy action', () => {
+    const src = readFileSync(join(ETS, 'components/CodeCard.ets'), 'utf8');
+    const condition = /if\s*\(([^\n]*this\.nextCode\s*!==\s*''[^\n]*)\)\s*\{/.exec(src);
+    assert(condition && !condition[1].includes('compact'), 'show the next code in both layouts');
+    assert(/Text\(this\.nextCode\)[\s\S]*?\.onClick\(\(\) => \{\s*this\.copyNext\(\)/.test(src),
+      'the preview must copy the next value');
+    const copyNext = src.match(/private async copyNext\(\)[\s\S]*?\n  \}/)?.[0];
+    assert(copyNext?.includes('copiedNextToClipboard()') && !copyNext.includes('triggerCopiedFlash()'),
+      'copying the next code must not highlight the current code');
+  });
+});

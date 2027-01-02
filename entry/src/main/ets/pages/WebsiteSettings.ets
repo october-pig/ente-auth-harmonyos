@@ -11,6 +11,9 @@ import { CodeStore } from '../store/CodeStore';
 import { Clipboard } from '../utils/Clipboard';
 import { Toast } from '../utils/Toast';
 import { Router } from './Router';
+import { EmptyStateView, InsetDivider } from '../components/NativeControls';
+import { BrandBadge } from '../components/BrandIcon';
+import { Radius, Space, TypeScale } from '../theme/DesignTokens';
 
 @Component
 export struct WebsiteSettings {
@@ -63,9 +66,14 @@ export struct WebsiteSettings {
     this.busy = true;
     try {
       if (value) {
-        const result = await promptAction.showDialog({ title: S.websiteIcons(), message: S.websiteConsent(),
-          buttons: [{ text: S.cancel(), color: $r('app.color.accent') },
-            { text: S.websiteEnable(), color: $r('app.color.accent') }] });
+        const result = await promptAction.showDialog({
+          title: S.websiteIcons(),
+          message: S.websiteConsent(),
+          buttons: [
+            { text: S.cancel(), color: $r('app.color.text_secondary') },
+            { text: S.websiteEnable(), color: $r('app.color.accent') },
+          ],
+        });
         if (result.index !== 1 || this.inBackground || Router.currentName() !== 'settings-websites') { return; }
       }
       const cfg = Configuration.instance;
@@ -99,35 +107,127 @@ export struct WebsiteSettings {
   }
 
   build() {
-    Column({ space: 14 }) {
+    Column({ space: Space.md }) {
+      // Explicit privacy-consent toggle for website icon downloads
       Column({ space: 10 }) {
+        Row({ space: 12 }) {
+          Text(S.websiteIcons())
+            .layoutWeight(1)
+            .fontSize(TypeScale.body)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary'))
+          Toggle({ type: ToggleType.Switch, isOn: this.iconsAllowed })
+            .selectedColor($r('app.color.accent_fill'))
+            .enabled(!this.busy)
+            .accessibilityText(S.websiteIcons())
+            .onChange((v: boolean) => { this.change(v); })
+        }
+        .width('100%')
+
+        Text(S.websiteConsent())
+          .fontSize(13)
+          .lineHeight(19)
+          .fontColor($r('app.color.text_secondary'))
+          .width('100%')
+      }
+      .width('100%')
+      .padding(Space.md)
+      .borderRadius(Radius.group)
+      .backgroundColor($r('app.color.surface'))
+
+      Text(S.websiteHelp())
+        .fontSize(13)
+        .lineHeight(19)
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+        .padding({ left: 4, right: 4 })
+
+      Search({ value: this.query, placeholder: S.websiteHint() })
+        .height(42)
+        .width('100%')
+        .backgroundColor($r('app.color.surface'))
+        .placeholderColor($r('app.color.text_tertiary'))
+        .onChange((v: string) => { this.query = v; })
+
+      if (this.loading) {
         Row() {
-          Text(S.websiteIcons()).layoutWeight(1).fontSize(16)
-          Toggle({ type: ToggleType.Switch, isOn: this.iconsAllowed }).enabled(!this.busy)
-            .accessibilityText(S.websiteIcons()).onChange((v: boolean) => { this.change(v); })
-        }.width('100%')
-        Text(S.websiteConsent()).fontSize(13).fontColor($r('sys.color.ohos_id_color_secondary')).width('100%')
-      }.width('100%').padding(16).borderRadius(20).backgroundColor($r('app.color.surface'))
-      Text(S.websiteHelp()).fontSize(14).width('100%')
-      Search({ value: this.query, placeholder: S.websiteHint() }).onChange((v: string) => { this.query = v; })
-      if (this.loading) { LoadingProgress().width(36).height(36) }
-      else if (this.failed) { Text(S.somethingWentWrong()) }
-      else if (this.matches().length === 0) {
-        Text(this.linked.length ? S.noResult() : S.websiteNoEntries()).fontColor($r('sys.color.ohos_id_color_secondary'))
+          LoadingProgress().width(36).height(36).color($r('app.color.accent'))
+        }.width('100%').height(140).justifyContent(FlexAlign.Center)
+      } else if (this.failed) {
+        EmptyStateView({
+          symbol: $r('sys.symbol.exclamationmark_triangle'),
+          title: S.somethingWentWrong(),
+        })
+      } else if (this.matches().length === 0) {
+        EmptyStateView({
+          symbol: $r('sys.symbol.link'),
+          title: this.linked.length ? S.noResult() : S.websiteNoEntries(),
+        })
       } else {
         Column() {
-          ForEach(this.matches(), (code: Code) => {
-            Row({ space: 10 }) {
-              Column({ space: 4 }) {
-                Text(code.issuerAccount).fontSize(16).width('100%')
-                Text(code.display.websites.join(', ')).fontSize(13).width('100%')
-                  .fontColor($r('sys.color.ohos_id_color_secondary'))
-              }.layoutWeight(1)
-              Button(S.copyCodes()).enabled(!this.busy).onClick(() => { this.copy(code); })
-            }.width('100%').padding(14)
+          ForEach(this.matches(), (code: Code, idx: number) => {
+            Column() {
+              Row({ space: 10 }) {
+                BrandBadge({
+                  large: false,
+                  issuer: code.issuer,
+                  account: code.account,
+                  source: code.display.iconSrc,
+                  brandId: code.display.iconID,
+                  trailingSpace: 2,
+                })
+                Column({ space: 3 }) {
+                  Text(code.issuerAccount)
+                    .fontSize(15)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.text_primary'))
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .width('100%')
+                  Text(code.display.websites.join(', '))
+                    .fontSize(13)
+                    .fontColor($r('app.color.text_secondary'))
+                    .maxLines(2)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .width('100%')
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+
+                Button({ type: ButtonType.Normal }) {
+                  Row({ space: 4 }) {
+                    SymbolGlyph($r('sys.symbol.doc_text_on_doc_text'))
+                      .fontSize(14)
+                      .fontColor([$r('app.color.accent')])
+                    Text(S.copyCodes())
+                      .fontSize(13)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor($r('app.color.accent'))
+                  }
+                  .padding({ left: 10, right: 10 })
+                }
+                .height(34)
+                .borderRadius(Radius.sm)
+                .backgroundColor($r('app.color.accent_surface'))
+                .enabled(!this.busy)
+                .onClick(() => { this.copy(code); })
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+              .padding({ left: Space.md, right: Space.md, top: 12, bottom: 12 })
+
+              if (idx < this.matches().length - 1) {
+                InsetDivider({ insetStart: 66, insetEnd: Space.md })
+              }
+            }
           }, (code: Code) => code.selectionKey)
-        }.width('100%').borderRadius(20).backgroundColor($r('app.color.surface'))
+        }
+        .width('100%')
+        .borderRadius(Radius.group)
+        .backgroundColor($r('app.color.surface'))
+        .clip(true)
       }
-    }.width('100%')
+    }
+    .width('100%')
   }
 }

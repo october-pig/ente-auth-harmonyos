@@ -1,10 +1,17 @@
 /**
  * ExportPage + PasswordPromptPage + misc small pages: export (encrypted /
- * plain text / HTML), QR sheet, share sheet, reorder, duplicates,
- * tag input.
+ * plain text / HTML), QR sheet, share sheet, reorder, duplicates, tag input.
  */
-import { PageHeader } from '../components/NativeControls';
-import { promptAction } from '@kit.ArkUI';
+import {
+  BusyButton,
+  EmptyStateView,
+  FormFieldLabel,
+  IconAction,
+  InsetDivider,
+  PageHeader,
+  SectionHeader,
+} from '../components/NativeControls';
+import { BrandBadge } from '../components/BrandIcon';
 import { picker } from '@kit.CoreFileKit';
 import { ExportFileWriter } from '../storage/ExportFileWriter';
 import { systemShare } from '@kit.ShareKit';
@@ -15,49 +22,92 @@ import { Code } from '../models/Code';
 import { Router, resolveTagInput } from './Router.ets';
 import { S } from '../app/AppStrings';
 import { EnteExport, ExportResult } from '../services/EnteExport';
-import { CodeStore, AddResult } from '../store/CodeStore';
+import { CodeStore } from '../store/CodeStore';
 import { AuthenticatorService, UnreadableAuthenticatorDataError } from '../services/AuthenticatorService';
 import { Toast } from '../utils/Toast';
 import { ConfirmDialog } from './HomePage.ets';
 import { promptPassword, resolvePasswordPrompt } from '../utils/Prompts.ets';
 import { ConfirmParam, CodeParam, TagsParam, CodesParam } from './PageParams.ets';
+import { LayoutMetrics, Radius, Space, TypeScale } from '../theme/DesignTokens';
 
 @Component
 export struct ExportPage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   @State busy: boolean = false;
   @State password: string = '';
 
   build() {
     Column() {
-      TopBar({ title: S.export(), onBack: () => {
-        Router.back();
-      }})
-      Column() {
-        ExportOption({
-          label: 'Encrypted',
-          onTap: () => {
-            this.exportEncrypted();
-          },
-        })
-        ExportOption({
-          label: 'Plain text',
-          onTap: () => {
-            this.exportPlain();
-          },
-        })
-        ExportOption({
-          label: 'Plain HTML',
-          onTap: () => {
-            this.exportHtml();
-          },
+      PageHeader({
+        title: S.export(),
+        backEnabled: !this.busy,
+        onBack: () => { Router.back(); },
+      })
+
+      Scroll() {
+        Column() {
+          Column() {
+            ExportOption({
+              symbol: $r('sys.symbol.lock_shield'),
+              label: S.exportEncryptedTitle(),
+              description: S.exportEncryptedDesc(),
+              badge: S.recommended(),
+              accent: true,
+              rowEnabled: !this.busy,
+              isLast: false,
+              onTap: () => { this.exportEncrypted(); },
+            })
+            ExportOption({
+              symbol: $r('sys.symbol.doc_plaintext'),
+              label: S.exportPlainTitle(),
+              description: S.exportPlainDesc(),
+              rowEnabled: !this.busy,
+              isLast: false,
+              onTap: () => { this.exportPlain(); },
+            })
+            ExportOption({
+              symbol: $r('sys.symbol.doc_text'),
+              label: S.exportHtmlTitle(),
+              description: S.exportHtmlDesc(),
+              rowEnabled: !this.busy,
+              isLast: true,
+              onTap: () => { this.exportHtml(); },
+            })
+          }
+          .width('100%')
+          .borderRadius(Radius.group)
+          .backgroundColor($r('app.color.surface'))
+          .clip(true)
+
+          if (this.busy) {
+            Row({ space: 10 }) {
+              LoadingProgress().width(20).height(20).color($r('app.color.accent'))
+              Text(S.pleaseWait())
+                .fontSize(14)
+                .fontColor($r('app.color.text_secondary'))
+            }
+            .width('100%')
+            .justifyContent(FlexAlign.Center)
+            .padding({ top: Space.lg })
+          }
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: LayoutMetrics.listMaxWidth })
+        .padding({
+          left: LayoutMetrics.pageGutter,
+          right: LayoutMetrics.pageGutter,
+          top: Space.xs,
+          bottom: Space.xl + this.getUIContext().px2vp(this.bottomPx),
         })
       }
-      .width('100%')
       .layoutWeight(1)
-      .margin({ top: 12 })
+      .width('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
     }
     .width('100%')
     .height('100%')
+    .backgroundColor($r('app.color.page'))
   }
 
   private async saveFile(result: ExportResult): Promise<void> {
@@ -144,6 +194,7 @@ export struct ExportPage {
 /** Password prompt page (used by encrypted import/export when no in-place field). */
 @Component
 export struct PasswordPromptPage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   @State password: string = '';
   @State confirm: string = '';
   @State mode: number = 0;
@@ -161,58 +212,94 @@ export struct PasswordPromptPage {
     resolvePasswordPrompt(undefined);
   }
 
+  private submit(): void {
+    if (this.mode === 1 && this.password !== this.confirm) {
+      Toast.show(S.passwordsDoNotMatch());
+      return;
+    }
+    resolvePasswordPrompt(this.password);
+    Router.back();
+  }
+
   build() {
     Column() {
-      PageHeader({ title: S.password(), onBack: () => {
-        resolvePasswordPrompt(undefined);
-        Router.back();
-      } })
+      PageHeader({
+        title: S.password(),
+        onBack: () => {
+          resolvePasswordPrompt(undefined);
+          Router.back();
+        },
+      })
 
-      Column() {
-        TextInput({ text: this.password, placeholder: S.password() })
-          .height(44)
-          .type(InputType.Password)
-          .onChange((v: string) => {
-            this.password = v;
-          })
-        if (this.mode === 1) {
-          TextInput({ text: this.confirm, placeholder: S.confirmPassword() })
-            .height(44)
-            .type(InputType.Password)
-            .margin({ top: 12 })
-            .onChange((v: string) => {
-              this.confirm = v;
-            })
-        }
-        Button(S.continuePage())
-          .width('100%')
-          .height(44)
-          .margin({ top: 24 })
-          .backgroundColor('#4E5BA6')
-          .onClick(() => {
-            if (this.mode === 1 && this.password !== this.confirm) {
-              Toast.show(S.passwordsDoNotMatch());
-              return;
+      Scroll() {
+        Column({ space: Space.md }) {
+          Column() {
+            FormFieldLabel({ label: S.password(), topMargin: 0 })
+            TextInput({ text: this.password, placeholder: S.password() })
+              .height(LayoutMetrics.inputHeight)
+              .borderRadius(Radius.control)
+              .backgroundColor($r('app.color.surface_secondary'))
+              .fontColor($r('app.color.text_primary'))
+              .placeholderColor($r('app.color.text_tertiary'))
+              .type(InputType.Password)
+              .onChange((v: string) => { this.password = v; })
+              .onSubmit(() => {
+                if (this.mode === 0) { this.submit(); }
+              })
+
+            if (this.mode === 1) {
+              FormFieldLabel({ label: S.confirmPassword(), topMargin: 14 })
+              TextInput({ text: this.confirm, placeholder: S.confirmPassword() })
+                .height(LayoutMetrics.inputHeight)
+                .borderRadius(Radius.control)
+                .backgroundColor($r('app.color.surface_secondary'))
+                .fontColor($r('app.color.text_primary'))
+                .placeholderColor($r('app.color.text_tertiary'))
+                .type(InputType.Password)
+                .onChange((v: string) => { this.confirm = v; })
+                .onSubmit(() => { this.submit(); })
             }
-            resolvePasswordPrompt(this.password);
-            Router.back();
+          }
+          .width('100%')
+          .padding(Space.md)
+          .borderRadius(Radius.group)
+          .backgroundColor($r('app.color.surface'))
+
+          BusyButton({
+            label: S.continuePage(),
+            busy: false,
+            onAction: () => { this.submit(); },
           })
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: LayoutMetrics.formMaxWidth })
+        .padding({
+          left: Space.lg,
+          right: Space.lg,
+          top: Space.md,
+          bottom: Space.xl + this.getUIContext().px2vp(this.bottomPx),
+        })
       }
-      .width('100%')
       .layoutWeight(1)
-      .padding({ left: 24, right: 24, top: 24 })
+      .width('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
     }
     .width('100%')
     .height('100%')
+    .backgroundColor($r('app.color.page'))
   }
 }
 
-/** QR sheet page (ScanKit-generated QR for a code). */
+/** QR sheet page (ScanKit-compatible high-contrast QR frame). */
 @Component
 export struct QrPage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   @State qrSource: string = '';
   @State issuer: string = '';
   @State account: string = '';
+  @State iconSrc: string = '';
+  @State iconId: string = '';
   @State ready: boolean = false;
   private code: Code | undefined = undefined;
 
@@ -222,6 +309,8 @@ export struct QrPage {
       this.code = param.code;
       this.issuer = this.code.issuer;
       this.account = this.code.account;
+      this.iconSrc = this.code.display.iconSrc;
+      this.iconId = this.code.display.iconID;
       this.qrSource = this.code.rawData.replaceAll('algorithm=Algorithm.', 'algorithm=')
         .replaceAll('algorithm=sha1', 'algorithm=SHA1')
         .replaceAll('algorithm=sha256', 'algorithm=SHA256')
@@ -234,35 +323,83 @@ export struct QrPage {
     Column() {
       PageHeader({ title: S.qrCode(), onBack: () => { Router.back(); } })
       if (this.ready) {
-        Column() {
-          QrImage({ data: this.qrSource })
-          Text(this.issuer)
-            .fontSize(18)
-            .fontWeight(FontWeight.Bold)
-            .margin({ top: 16 })
-          Text(this.account)
-            .fontSize(14)
-            .fontColor('#8A8A8E')
-            .margin({ top: 4 })
+        Column({ space: Space.md }) {
+          // Always pure white QR quiet zone for reliable scanning in dark mode
+          Column({ space: Space.md }) {
+            Row({ space: 10 }) {
+              BrandBadge({
+                large: false,
+                issuer: this.issuer,
+                account: this.account,
+                source: this.iconSrc,
+                brandId: this.iconId,
+                trailingSpace: 0,
+              })
+              Column({ space: 2 }) {
+                Text(this.issuer.length > 0 ? this.issuer : this.account)
+                  .fontSize(17)
+                  .fontWeight(600)
+                  .fontColor($r('app.color.text_primary'))
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                if (this.issuer.length > 0 && this.account.length > 0) {
+                  Text(this.account)
+                    .fontSize(13)
+                    .fontColor($r('app.color.text_secondary'))
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+            }
+            .width('100%')
+
+            Stack() {
+              QrImage({ data: this.qrSource })
+            }
+            .padding(20)
+            .borderRadius(Radius.group)
+            .backgroundColor(Color.White)
+
+            Text(S.qrScanHint())
+              .fontSize(13)
+              .lineHeight(18)
+              .fontColor($r('app.color.text_secondary'))
+              .textAlign(TextAlign.Center)
+          }
+          .width('100%')
+          .constraintSize({ maxWidth: 340 })
+          .padding(Space.lg)
+          .borderRadius(24)
+          .backgroundColor($r('app.color.surface'))
+          .alignItems(HorizontalAlign.Center)
         }
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+        .padding({
+          left: Space.lg,
+          right: Space.lg,
+          bottom: Space.xl + this.getUIContext().px2vp(this.bottomPx),
+        })
       }
     }
     .width('100%')
     .height('100%')
+    .backgroundColor($r('app.color.page'))
   }
 }
 
 @Component
 struct QrImage {
-  data: string = '';
+  @Prop data: string = '';
 
   build() {
     QRCode(this.data)
-      .width(260)
-      .height(260)
+      .width(236)
+      .height(236)
       .color(Color.Black)
       .backgroundColor(Color.White)
   }
@@ -270,6 +407,7 @@ struct QrImage {
 
 @Component
 export struct SharePage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   private codes: Code[] = [];
   @State minutes: number = 5;
   @State busy: boolean = false;
@@ -293,8 +431,10 @@ export struct SharePage {
         links.push(await createCodeShareLink(code, this.minutes));
         if (!this.visible) { return; }
       }
-      const data = new systemShare.SharedData({ utd: uniformTypeDescriptor.UniformDataType.PLAIN_TEXT,
-        content: links.join('\n') });
+      const data = new systemShare.SharedData({
+        utd: uniformTypeDescriptor.UniformDataType.PLAIN_TEXT,
+        content: links.join('\n'),
+      });
       await new systemShare.ShareController(data).show(getContext(this) as common.UIAbilityContext, {});
     } catch (_error) {
       if (this.visible) { Toast.show(S.somethingWentWrong()); }
@@ -304,23 +444,83 @@ export struct SharePage {
   }
 
   build() {
-    Column({ space: 12 }) {
-      PageHeader({ title: S.share(), onBack: () => { Router.back(); } })
-      Text(S.shareDuration()).fontSize(18)
-      ForEach([2, 5, 10], (minutes: number) => {
-        Button(S.shareMinutes(minutes)).enabled(!this.busy)
-          .backgroundColor(this.minutes === minutes ? $r('app.color.accent') : $r('app.color.surface'))
-          .fontColor(this.minutes === minutes ? Color.White : $r('sys.color.ohos_id_color_primary'))
-          .onClick(() => { this.minutes = minutes; })
-      }, (minutes: number) => minutes.toString())
-      Button(S.share()).enabled(!this.busy).onClick(() => { this.share(); })
-    }.width('100%').height('100%')
+    Column() {
+      PageHeader({
+        title: S.share(),
+        backEnabled: !this.busy,
+        onBack: () => { Router.back(); },
+      })
+
+      Scroll() {
+        Column({ space: Space.md }) {
+          SectionHeader({ title: S.shareDuration(), topPadding: 4 })
+          Column() {
+            ForEach([2, 5, 10], (minutes: number, idx: number) => {
+              Column() {
+                Button({ type: ButtonType.Normal }) {
+                  Row() {
+                    Text(S.shareMinutes(minutes))
+                      .fontSize(TypeScale.body)
+                      .fontWeight(this.minutes === minutes ? FontWeight.Medium : FontWeight.Regular)
+                      .fontColor(this.minutes === minutes ? $r('app.color.accent') : $r('app.color.text_primary'))
+                      .layoutWeight(1)
+                    if (this.minutes === minutes) {
+                      SymbolGlyph($r('sys.symbol.checkmark'))
+                        .fontSize(18)
+                        .fontColor([$r('app.color.accent')])
+                    }
+                  }
+                  .width('100%')
+                  .padding({ left: Space.md, right: Space.md, top: 14, bottom: 14 })
+                }
+                .width('100%')
+                .constraintSize({ minHeight: LayoutMetrics.rowMinHeight })
+                .backgroundColor(Color.Transparent)
+                .enabled(!this.busy)
+                .onClick(() => { this.minutes = minutes; })
+
+                if (idx < 2) {
+                  InsetDivider({ insetStart: Space.md, insetEnd: Space.md })
+                }
+              }
+            }, (minutes: number) => minutes.toString())
+          }
+          .width('100%')
+          .borderRadius(Radius.group)
+          .backgroundColor($r('app.color.surface'))
+          .clip(true)
+
+          BusyButton({
+            label: S.share(),
+            busy: this.busy,
+            onAction: () => { this.share(); },
+          })
+            .margin({ top: Space.xs })
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: LayoutMetrics.formMaxWidth })
+        .padding({
+          left: LayoutMetrics.pageGutter,
+          right: LayoutMetrics.pageGutter,
+          top: Space.xs,
+          bottom: Space.xl + this.getUIContext().px2vp(this.bottomPx),
+        })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor($r('app.color.page'))
   }
 }
 
 /** Reorder page — manual sort (display.position persistence). */
 @Component
 export struct ReorderPage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   @State codes: Code[] = [];
 
   aboutToAppear(): void {
@@ -353,113 +553,207 @@ export struct ReorderPage {
 
   build() {
     Column() {
-      TopBar({ title: S.editOrder(), onBack: () => {
-        Router.back();
-      }})
+      PageHeader({ title: S.customOrder(), onBack: () => { Router.back(); } })
+
       List() {
-        ForEach(this.codes, (code: Code, index: number) => {
-          ListItem() {
-            Row() {
+        ListItemGroup() {
+          ForEach(this.codes, (code: Code, index: number) => {
+            ListItem() {
               Column() {
-                Text(code.issuer)
-                  .fontSize(16)
-                  .fontColor('#1A1A1A')
-                Text(code.account)
-                  .fontSize(13)
-                  .fontColor('#8A8A8E')
+                Row({ space: 8 }) {
+                  BrandBadge({
+                    large: false,
+                    issuer: code.issuer,
+                    account: code.account,
+                    source: code.display.iconSrc,
+                    brandId: code.display.iconID,
+                    trailingSpace: 4,
+                  })
+                  Column({ space: 2 }) {
+                    Text(code.issuer || code.account)
+                      .fontSize(15)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor($r('app.color.text_primary'))
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    if (code.issuer && code.account) {
+                      Text(code.account)
+                        .fontSize(13)
+                        .fontColor($r('app.color.text_secondary'))
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    }
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1)
+
+                  IconAction({
+                    symbol: $r('sys.symbol.chevron_up'),
+                    label: S.moveTagUp(),
+                    actionEnabled: index > 0,
+                    onAction: () => { this.move(index, -1); },
+                  })
+                  IconAction({
+                    symbol: $r('sys.symbol.chevron_down'),
+                    label: S.moveTagDown(),
+                    actionEnabled: index < this.codes.length - 1,
+                    onAction: () => { this.move(index, 1); },
+                  })
+                }
+                .width('100%')
+                .alignItems(VerticalAlign.Center)
+                .padding({ left: Space.md, right: Space.xs, top: 10, bottom: 10 })
+
+                if (index < this.codes.length - 1) {
+                  InsetDivider({ insetStart: 62, insetEnd: Space.md })
+                }
               }
-              .alignItems(HorizontalAlign.Start)
-              .layoutWeight(1)
-              Text('▲')
-                .fontSize(18)
-                .padding({ left: 12, right: 12 })
-                .onClick(() => {
-                  this.move(index as number, -1);
-                })
-              Text('▼')
-                .fontSize(18)
-                .padding({ left: 12, right: 12 })
-                .onClick(() => {
-                  this.move(index as number, 1);
-                })
             }
-            .width('100%')
-            .padding({ left: 24, right: 24, top: 10, bottom: 10 })
-          }
-        }, (code: Code) => code.selectionKey)
+          }, (code: Code) => code.selectionKey)
+        }
+        .borderRadius(Radius.group)
+        .backgroundColor($r('app.color.surface'))
+        .clip(true)
       }
       .layoutWeight(1)
+      .width('100%')
+      .constraintSize({ maxWidth: LayoutMetrics.listMaxWidth })
+      .padding({ left: LayoutMetrics.pageGutter, right: LayoutMetrics.pageGutter, top: Space.xs })
       .scrollBar(BarState.Off)
-      Button(S.save())
-        .width('100%')
-        .height(46)
-        .backgroundColor('#4E5BA6')
-        .margin({ left: 24, right: 24, bottom: 16 })
-        .onClick(() => {
-          Router.back();
+
+      Column() {
+        BusyButton({
+          label: S.done(),
+          busy: false,
+          onAction: () => { Router.back(); },
         })
+      }
+      .width('100%')
+      .constraintSize({ maxWidth: LayoutMetrics.listMaxWidth })
+      .padding({
+        left: LayoutMetrics.pageGutter,
+        right: LayoutMetrics.pageGutter,
+        top: Space.sm,
+        bottom: Space.md + this.getUIContext().px2vp(this.bottomPx),
+      })
     }
     .width('100%')
     .height('100%')
+    .alignItems(HorizontalAlign.Center)
+    .backgroundColor($r('app.color.page'))
   }
 }
 
 /** Tag input page — returns the entered tag via resolveTagInput. */
 @Component
 export struct TagInputPage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   @State tag: string = '';
+  @State existingTags: string[] = [];
+
+  aboutToAppear(): void {
+    const param = Router.currentParam() as TagsParam | undefined;
+    if (param !== undefined && param.tags !== undefined) {
+      this.existingTags = param.tags.slice();
+    }
+  }
+
+  private submitTag(value: string): void {
+    const trimmed: string = value.trim();
+    if (trimmed.length === 0) {
+      Toast.show(S.tag());
+      return;
+    }
+    resolveTagInput(trimmed);
+    Router.back();
+  }
 
   build() {
     Column() {
-      Row() {
-        Text('←')
-          .fontSize(18)
-          .onClick(() => {
-            resolveTagInput('');
-            Router.back();
-          })
-        Text(S.createNewTag())
-          .fontSize(18)
-          .fontWeight(FontWeight.Bold)
-          .margin({ left: 12 })
-      }
-      .width('100%')
-      .height(52)
-      .padding({ left: 8, right: 16 })
-      Column() {
-        TextInput({ text: this.tag, placeholder: S.tag() })
-          .height(44)
-          .maxLength(100)
-          .onChange((v: string) => {
-            this.tag = v;
-          })
-        Button(S.create())
+      PageHeader({
+        title: S.createNewTag(),
+        onBack: () => {
+          resolveTagInput('');
+          Router.back();
+        },
+      })
+
+      Scroll() {
+        Column({ space: Space.md }) {
+          Column() {
+            FormFieldLabel({ label: S.tag(), topMargin: 0 })
+            TextInput({ text: this.tag, placeholder: S.tag() })
+              .height(LayoutMetrics.inputHeight)
+              .borderRadius(Radius.control)
+              .backgroundColor($r('app.color.surface_secondary'))
+              .fontColor($r('app.color.text_primary'))
+              .placeholderColor($r('app.color.text_tertiary'))
+              .maxLength(100)
+              .onChange((v: string) => { this.tag = v; })
+              .onSubmit(() => { this.submitTag(this.tag); })
+          }
           .width('100%')
-          .height(44)
-          .margin({ top: 16 })
-          .backgroundColor('#4E5BA6')
-          .onClick(() => {
-            const value: string = this.tag.trim();
-            if (value.length === 0) {
-              Toast.show(S.tag());
-              return;
+          .padding(Space.md)
+          .borderRadius(Radius.group)
+          .backgroundColor($r('app.color.surface'))
+
+          if (this.existingTags.length > 0) {
+            Column({ space: 8 }) {
+              Text(S.tags())
+                .fontSize(13)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.text_secondary'))
+                .width('100%')
+              Flex({ wrap: FlexWrap.Wrap }) {
+                ForEach(this.existingTags, (existing: string) => {
+                  Button(existing, { type: ButtonType.Normal })
+                    .height(32)
+                    .padding({ left: 14, right: 14 })
+                    .margin({ right: 8, bottom: 8 })
+                    .borderRadius(16)
+                    .fontSize(13)
+                    .fontColor($r('app.color.text_primary'))
+                    .backgroundColor($r('app.color.surface'))
+                    .onClick(() => { this.submitTag(existing); })
+                }, (existing: string) => existing)
+              }
+              .width('100%')
             }
-            resolveTagInput(value);
-            Router.back();
+            .width('100%')
+            .padding({ left: 4, right: 4 })
+          }
+
+          BusyButton({
+            label: S.create(),
+            busy: false,
+            buttonEnabled: this.tag.trim().length > 0,
+            onAction: () => { this.submitTag(this.tag); },
           })
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: LayoutMetrics.formMaxWidth })
+        .padding({
+          left: Space.lg,
+          right: Space.lg,
+          top: Space.sm,
+          bottom: Space.xl + this.getUIContext().px2vp(this.bottomPx),
+        })
       }
-      .width('100%')
       .layoutWeight(1)
-      .padding({ left: 24, right: 24, top: 20 })
+      .width('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
     }
     .width('100%')
     .height('100%')
+    .backgroundColor($r('app.color.page'))
   }
 }
 
 /** Duplicates page — groups by secret_issuer_account, trash all but first. */
 @Component
 export struct DuplicatesPage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   @State groups: Array<Array<Code>> = [];
   @State loaded: boolean = false;
   @State loadError: boolean = false;
@@ -505,55 +799,102 @@ export struct DuplicatesPage {
 
   build() {
     Column() {
-      TopBar({ title: S.duplicateCodes(), onBack: () => {
-        Router.back();
-      }})
+      PageHeader({ title: S.duplicateCodes(), onBack: () => { Router.back(); } })
+
       if (this.loadError) {
-        Text(S.unableToReadCodes())
-          .fontSize(16)
-          .layoutWeight(1)
-      } else if (this.loaded && this.groups.length === 0) {
+        EmptyStateView({
+          symbol: $r('sys.symbol.exclamationmark_triangle'),
+          title: S.unableToReadCodes(),
+        })
+      } else if (!this.loaded) {
+        Row() {
+          LoadingProgress().width(36).height(36).color($r('app.color.accent'))
+        }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
+      } else if (this.groups.length === 0) {
         Column() {
-          Text(S.noDuplicateCodes())
-            .fontSize(15)
-            .fontColor('#8A8A8E')
+          EmptyStateView({
+            symbol: $r('sys.symbol.checkmark_circle_fill'),
+            title: S.noDuplicateCodes(),
+            accentTone: true,
+          })
         }
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else {
-        List({ space: 8 }) {
-          ForEach(this.groups, (group: Code[]) => {
-            ListItem() {
-              Column() {
-                Text(`${group[0].issuer} (${group.length})`)
-                  .fontSize(15)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor('#1A1A1A')
+        List() {
+          ListItemGroup() {
+            ForEach(this.groups, (group: Code[], idx: number) => {
+              ListItem() {
+                Column() {
+                  Row({ space: 12 }) {
+                    BrandBadge({
+                      large: false,
+                      issuer: group[0].issuer,
+                      account: group[0].account,
+                      source: group[0].display.iconSrc,
+                      brandId: group[0].display.iconID,
+                      trailingSpace: 0,
+                    })
+                    Column({ space: 2 }) {
+                      Text(`${group[0].issuer || group[0].account} (${group.length})`)
+                        .fontSize(15)
+                        .fontWeight(600)
+                        .fontColor($r('app.color.text_primary'))
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      if (group[0].issuer && group[0].account) {
+                        Text(group[0].account)
+                          .fontSize(13)
+                          .fontColor($r('app.color.text_secondary'))
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      }
+                    }
+                    .alignItems(HorizontalAlign.Start)
+                    .layoutWeight(1)
+
+                    Button(S.deleteDuplicates(), { type: ButtonType.Normal })
+                      .height(34)
+                      .padding({ left: 12, right: 12 })
+                      .borderRadius(Radius.sm)
+                      .fontSize(13)
+                      .fontWeight(FontWeight.Medium)
+                      .backgroundColor($r('app.color.danger_surface'))
+                      .fontColor($r('app.color.danger'))
+                      .onClick(() => { this.trashDuplicates(group); })
+                  }
                   .width('100%')
-                Text(S.deleteDuplicates())
-                  .fontSize(14)
-                  .fontColor('#D03232')
-                  .margin({ top: 8 })
-                  .onClick(() => {
-                    this.trashDuplicates(group);
-                  })
+                  .alignItems(VerticalAlign.Center)
+                  .padding({ left: Space.md, right: Space.md, top: 14, bottom: 14 })
+
+                  if (idx < this.groups.length - 1) {
+                    InsetDivider({ insetStart: 66, insetEnd: Space.md })
+                  }
+                }
               }
-              .width('100%')
-              .padding(16)
-              .backgroundColor('#F7F7F9')
-              .borderRadius(8)
-              .margin({ left: 16, right: 16 })
-            }
-          }, (group: Code[]) => this.groups.indexOf(group).toString())
+            }, (group: Code[]) => `${group[0].selectionKey}_${group.length}`)
+          }
+          .borderRadius(Radius.group)
+          .backgroundColor($r('app.color.surface'))
+          .clip(true)
         }
         .layoutWeight(1)
+        .width('100%')
+        .constraintSize({ maxWidth: LayoutMetrics.listMaxWidth })
         .scrollBar(BarState.Off)
-        .margin({ top: 12 })
+        .padding({
+          left: LayoutMetrics.pageGutter,
+          right: LayoutMetrics.pageGutter,
+          top: Space.xs,
+          bottom: Space.xl + this.getUIContext().px2vp(this.bottomPx),
+        })
       }
     }
     .width('100%')
     .height('100%')
+    .alignItems(HorizontalAlign.Center)
+    .backgroundColor($r('app.color.page'))
   }
 
   private async trashDuplicates(group: Code[]): Promise<void> {
@@ -601,50 +942,74 @@ function utf8Encode(s: string): Uint8Array {
 }
 
 @Component
-struct TopBar {
-  title: string = '';
-  onBack: () => void = () => {
-  };
-
-  build() {
-    Row() {
-      Text('←')
-        .fontSize(18)
-        .onClick(() => {
-          this.onBack();
-        })
-      Text(this.title)
-        .fontSize(18)
-        .fontWeight(FontWeight.Bold)
-        .margin({ left: 12 })
-    }
-    .width('100%')
-    .height(52)
-    .padding({ left: 8, right: 16 })
-  }
-}
-
-@Component
 struct ExportOption {
-  label: string = '';
-  onTap: () => void = () => {
-  };
+  @Prop symbol: Resource = $r('sys.symbol.lock_shield');
+  @Prop label: string = '';
+  @Prop description: string = '';
+  @Prop badge: string = '';
+  @Prop accent: boolean = false;
+  @Prop rowEnabled: boolean = true;
+  @Prop isLast: boolean = true;
+  onTap: () => void = () => {};
 
   build() {
-    Row() {
-      Text(this.label)
-        .fontSize(16)
-        .fontColor('#1A1A1A')
-        .layoutWeight(1)
-      Text('>')
-        .fontSize(14)
-        .fontColor('#C4C4C8')
+    Column() {
+      Button({ type: ButtonType.Normal }) {
+        Row({ space: 12 }) {
+          Stack() {
+            SymbolGlyph(this.symbol)
+              .fontSize(19)
+              .fontColor([this.accent ? $r('app.color.accent') : $r('app.color.text_secondary')])
+          }
+          .width(38)
+          .height(38)
+          .borderRadius(11)
+          .backgroundColor(this.accent ? $r('app.color.accent_surface') : $r('app.color.surface_secondary'))
+
+          Column({ space: 3 }) {
+            Row({ space: 8 }) {
+              Text(this.label)
+                .fontSize(TypeScale.body)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.text_primary'))
+              if (this.badge.length > 0) {
+                Text(this.badge)
+                  .fontSize(11)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.accent'))
+                  .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+                  .borderRadius(Radius.pill)
+                  .backgroundColor($r('app.color.accent_surface'))
+              }
+            }
+            if (this.description.length > 0) {
+              Text(this.description)
+                .fontSize(TypeScale.caption)
+                .lineHeight(18)
+                .fontColor($r('app.color.text_secondary'))
+                .width('100%')
+            }
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+
+          SymbolGlyph($r('sys.symbol.chevron_right'))
+            .fontSize(14)
+            .fontColor([$r('app.color.text_tertiary')])
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+        .padding({ left: Space.md, right: Space.md, top: 14, bottom: 14 })
+      }
+      .width('100%')
+      .backgroundColor(Color.Transparent)
+      .enabled(this.rowEnabled)
+      .opacity(this.rowEnabled ? 1 : 0.45)
+      .onClick(() => { this.onTap(); })
+
+      if (!this.isLast) {
+        InsetDivider({ insetStart: 66, insetEnd: Space.md })
+      }
     }
-    .width('100%')
-    .height(50)
-    .padding({ left: 24, right: 24 })
-    .onClick(() => {
-      this.onTap();
-    })
   }
 }

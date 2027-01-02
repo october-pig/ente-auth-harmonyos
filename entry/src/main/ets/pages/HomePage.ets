@@ -1,8 +1,8 @@
 /**
  * HomePage — ArkUI mirror of upstream `ui/home_page.dart`:
- * code list with search, sort, tag/trash filters, selection mode,
- * pin/trash/tag/edit actions, add FAB (scan / manual entry / import),
- * Settings navigation.
+ * grouped native code list with integrated search, tag/trash filters,
+ * pinned section separation, multi-select action dock, add/sort sheets,
+ * and Settings navigation.
  */
 import { common } from '@kit.AbilityKit';
 import { matchesTag, orderTags, visibleTags } from '../services/TagOrder';
@@ -16,6 +16,15 @@ import { Configuration } from '../account/Configuration';
 import { S } from '../app/AppStrings';
 import { CodeCard } from '../components/CodeCard';
 import {
+  BusyButton,
+  CalloutBanner,
+  EmptyStateView,
+  GhostActionButton,
+  InsetDivider,
+  SecondaryButton,
+  SectionHeader,
+} from '../components/NativeControls';
+import {
   ScannerLauncher, ImportLauncher, ReorderLauncher, QrLauncher,
   TagInputLauncher, EditEntryLauncher, Router,
 } from './Router';
@@ -26,28 +35,16 @@ import { Clipboard } from '../utils/Clipboard';
 import { getOTP } from '../otp/TotpUtil';
 import { OtpTypeUtil } from '../otp/OtpTypes';
 import { Toast } from '../utils/Toast';
+import { LayoutMetrics, Motion, Radius, Space, TypeScale } from '../theme/DesignTokens';
 
-/**
- * Which sheet the single sheet host is showing.
- *
- * ArkUI supports only ONE `bindSheet` per component: attaching several (as this
- * page previously did — one each for add / settings / sort) suppresses ALL of
- * them, so every sheet trigger fired its handler and nothing appeared.
- * HarmonyOS FAQ `faqs-arkui-1160` documents the constraint ("使用 bindSheet 时，
- * 只能显示一个弹窗内容") and recommends switching the sheet CONTENT instead.
- * DEVICE VERIFIED (HUAWEI Mate 80 Pro Max, API 26): three bindSheet -> none
- * opens; one bindSheet -> opens, and switching content works.
- */
 enum SheetKind {
   none = 0,
   add = 1,
   sort = 3,
 }
 
-// HDS MINI title height is 56vp. Keep the gradient tail and content clearance
-// in sync; status-bar height comes from Window, not a device-specific constant.
 export const HOME_TITLE_HEIGHT: number = 56;
-export const HOME_TITLE_FADE_HEIGHT: number = 16;
+export const HOME_TITLE_FADE_HEIGHT: number = 8;
 
 @Component
 export struct HomePage {
@@ -73,24 +70,14 @@ export struct HomePage {
   @State migrationStatus: string = '';
   @State migrationRunning: boolean = false;
   private migrationInFlight: boolean = false;
-  /**
-   * An async read can finish after an appearance ends. Validate this token
-   * after awaiting, as well as unsubscribing the stable event handlers.
-   */
   private static generation: number = 0;
   private generation: number = 0;
   private active: boolean = false;
   private loadRequest: number = 0;
-  // Keep values masked until the persisted preference has loaded.
   @State hideCodes: boolean = true;
   @State accountConfigured: boolean = false;
-  /** Single sheet host: `sheetVisible` drives bindSheet, `sheetKind` picks content. */
   @State sheetVisible: boolean = false;
   @State sheetKind: number = SheetKind.none;
-  /**
-   * Route requested from inside a sheet, performed once the sheet has actually
-   * dismissed. See `navigateFromSheet` (finding U).
-   */
   @State pendingRoute: string = '';
 
   private sortEntries: SortEntry[] = [
@@ -108,8 +95,6 @@ export struct HomePage {
     this.migrationRunning = CodeStore.instance.isOfflineMigrationRunning();
     EventBus.on<object>(Events.OFFLINE_MIGRATION_CHANGED, this.onMigrationChanged);
     this.accountConfigured = Configuration.instance.hasConfiguredAccount();
-    // A NEW generation for this appearance. Any handler left behind by a previous
-    // instance is inert from here on (see the guards in the handlers below).
     HomePage.generation++;
     this.generation = HomePage.generation;
     const appearance: number = this.generation;
@@ -130,11 +115,6 @@ export struct HomePage {
       }
       this.hideCodes = v;
     });
-    // Layer 3 of finding T: Home read the preference ONLY in aboutToAppear, and
-    // `setShouldHideCodes` fired `ICONS_CHANGED`, which nothing here consumed — so
-    // toggling 隐藏验证码 never reached the rendered codes. Re-reading on the
-    // dedicated event (which fires AFTER the awaited write) keeps this correct
-    // without a second copy of the value to drift.
     EventBus.on<object>(Events.HIDE_CODES_CHANGED, this.onHideCodesChanged);
     this.loadCodes();
     if (this.accountConfigured) {
@@ -163,9 +143,6 @@ export struct HomePage {
   aboutToDisappear(): void {
     this.active = false;
     this.loadRequest++;
-    // Release both subscriptions. Without this, ArkUI may leave them registered
-    // and the next appearance would stack a second pair — every CODES_UPDATED
-    // then running loadCodes() N times concurrently on the same state.
     EventBus.off<object>(Events.CODES_UPDATED, this.onCodesUpdated);
     EventBus.off<string[]>(Events.TAG_ORDER_CHANGED, this.onTagOrder);
     EventBus.off<object>(Events.ICONS_CHANGED, this.onIconSize);
@@ -178,7 +155,6 @@ export struct HomePage {
     this.migrationRunning = CodeStore.instance.isOfflineMigrationRunning();
   };
 
-  /** Stable identity so it can be unsubscribed; inert once superseded. */
   private onTagOrder: (order: string[]) => void = (order: string[]) => {
     this.tags = orderTags(this.tags, order);
   };
@@ -264,7 +240,7 @@ export struct HomePage {
     this.applyFiltering();
   }
 
-  /** Upstream search ranking: issuer matches first, then account, then note. */
+  /** Upstream search ranking: issuer matches first, then account, then note/websites. */
   applyFiltering(): void {
     const all: Code[] = this.allCodes;
     let result: Code[] = [];
@@ -330,7 +306,6 @@ export struct HomePage {
       return compareAsciiLowerCaseNatural(a.issuer, b.issuer);
     });
     if (key !== CodeSortKey.manual) {
-      // Stable-hoist pinned codes to the front (upstream).
       const pinned: Code[] = [];
       const rest: Code[] = [];
       for (let i = 0; i < list.length; i++) {
@@ -345,6 +320,25 @@ export struct HomePage {
     return list;
   }
 
+  private pinnedSectionCodes(): Code[] {
+    if (this.isTrashOpen || this.sortKey === CodeSortKey.manual) {
+      return [];
+    }
+    return this.filteredCodes.filter((c: Code) => c.isPinned);
+  }
+
+  private regularSectionCodes(): Code[] {
+    if (this.isTrashOpen || this.sortKey === CodeSortKey.manual) {
+      return this.filteredCodes;
+    }
+    return this.filteredCodes.filter((c: Code) => !c.isPinned);
+  }
+
+  private hasPinnedSplit(): boolean {
+    const pinnedCount: number = this.pinnedSectionCodes().length;
+    return pinnedCount > 0 && pinnedCount < this.filteredCodes.length;
+  }
+
   hasErrorCodes(): boolean {
     for (let i = 0; i < this.allCodes.length; i++) {
       if (this.allCodes[i].hasError) {
@@ -354,26 +348,10 @@ export struct HomePage {
     return false;
   }
 
-  /**
-   * True when the account has no codes at all (active or trashed).
-   *
-   * A METHOD, not a `get` accessor. ArkUI does not compile accessors on a
-   * `@Component struct`: the previous `get noCodesAnywhere()` returned
-   * `undefined` at runtime while ordinary methods on the same struct worked, so
-   * the empty-state guard `... && this.noCodesAnywhere` was always falsy and the
-   * "Setup your first account" panel never rendered — a blank Home with no way
-   * to add a code. DEVICE VERIFIED (HUAWEI Mate 80 Pro Max, API 26): hilog
-   * showed `noCodesAnywhere=undefined` while `hasErrorCodes=false` (a method)
-   * evaluated correctly; after the change it reports `true` and the empty state
-   * renders.
-   *
-   * Upstream computes this as a local (`home_page.dart:1736`), not as a getter.
-   */
   noCodesAnywhere(): boolean {
     return this.allCodes.length === 0 && !this.loadError;
   }
 
-  /** Upstream `hasTrashedCodes` (home_page.dart:1748). */
   hasTrashedCodes(): boolean {
     for (let i = 0; i < this.allCodes.length; i++) {
       if (!this.allCodes[i].hasError && this.allCodes[i].isTrashed) {
@@ -567,41 +545,38 @@ export struct HomePage {
       .width('100%')
       .height('100%')
 
-      // FAB
+      // Floating primary add button
       if (this.loaded && this.allCodes.length > 0 && !this.isSelectionMode) {
-        Column() {
-          Button() {
-            SymbolGlyph($r('sys.symbol.plus')).fontSize(26).fontColor([$r('app.color.on_accent')])
-          }
-          .width(56)
-          .height(56)
-          .type(ButtonType.Circle).borderRadius(28).clip(true)
-          .accessibilityText(S.addCode())
-          .backgroundColor($r('app.color.accent'))
-          .onClick(() => {
-            this.openSheet(SheetKind.add);
-          })
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.plus'))
+            .fontSize(24)
+            .fontColor([$r('app.color.on_accent')])
         }
-        .margin({ right: 20, bottom: 24 + this.bottomInset() })
+        .width(54)
+        .height(54)
+        .borderRadius(27)
+        .clip(true)
+        .accessibilityText(S.addCode())
+        .backgroundColor($r('app.color.accent_fill'))
+        .shadow({ radius: 18, color: '#2E000000', offsetX: 0, offsetY: 6 })
+        .margin({ right: 20, bottom: 20 + this.bottomInset() })
+        .onClick(() => {
+          this.openSheet(SheetKind.add);
+        })
       }
     }
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.page'))
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
-    // ONE sheet host for add / sort. See the SheetKind comment: ArkUI
-    // renders only a single bindSheet per component, so the content is switched
-    // by state. Settings uses the Navigation stack.
     .bindSheet($$this.sheetVisible, this.buildActiveSheet(), {
-      height: this.sheetKind === SheetKind.add ? 300 : 380,
+      height: this.sheetKind === SheetKind.add ? 290 : 410,
       showClose: true,
+      backgroundColor: $r('app.color.page'),
       title: { title: this.sheetTitle() },
       onDisappear: () => {
         this.sheetVisible = false;
         this.sheetKind = SheetKind.none;
-        // Perform any navigation that was requested from inside the sheet ONLY
-        // now that the sheet has really gone. Doing it at tap time put the
-        // destination page behind the sheet (finding U).
         const route: string = this.pendingRoute;
         this.pendingRoute = '';
         if (route.length > 0) {
@@ -620,16 +595,6 @@ export struct HomePage {
     this.sheetVisible = false;
   }
 
-  /**
-   * Navigation requested from INSIDE a sheet (finding U).
-   *
-   * Pushing while the sheet is still mounted rendered the destination page
-   * BEHIND the sheet: the route changed underneath and the sheet stayed on top.
-   * The Add sheet already closed first; Settings did not.
-   *
-   * The route is remembered and performed in `bindSheet`'s `onDisappear`, which
-   * is the real dismissal completion — not a guessed animation delay.
-   */
   private navigateFromSheet(route: string): void {
     this.pendingRoute = route;
     this.closeSheet();
@@ -646,13 +611,11 @@ export struct HomePage {
   buildActiveSheet() {
     if (this.sheetKind === SheetKind.add) {
       this.buildAddSheet()
-
     } else if (this.sheetKind === SheetKind.sort) {
       this.buildSortSheet()
     }
   }
 
-  /** Hidden empty Trash must not leave Home trapped in an unreachable scope. */
   private reconcileTrashFilter(): void {
     if (this.isTrashOpen && !this.hasTrashedCodes()) {
       this.isTrashOpen = false;
@@ -675,9 +638,14 @@ export struct HomePage {
   @Builder
   buildSearch() {
     Search({ value: this.searchText, placeholder: S.searchHint(), controller: this.searchController })
-      .id('home-code-search').onAppear(() => { this.focusInitialSearch(); })
-      .height(48).width('100%')
+      .id('home-code-search')
+      .onAppear(() => { this.focusInitialSearch(); })
+      .height(42)
+      .width('100%')
       .backgroundColor($r('app.color.surface'))
+      .placeholderColor($r('app.color.text_tertiary'))
+      .textFont({ size: 15 })
+      .placeholderFont({ size: 15 })
       .onChange((v: string) => { this.searchText = v; this.applyFiltering(); })
       .onSubmit(() => { this.searchController.stopEditing(); })
   }
@@ -701,8 +669,6 @@ export struct HomePage {
   buildChips() {
     Scroll() {
       Row({ space: 8 }) {
-        // User-requested HarmonyOS presentation: both scope chips disappear
-        // with an empty Trash. Tags remain independently toggleable.
         if (this.hasTrashedCodes()) {
           ChipItem({
             label: S.all(),
@@ -738,299 +704,377 @@ export struct HomePage {
           })
         }, (tag: string) => tag)
       }
+      .padding({ top: 2, bottom: 2 })
     }
     .align(Alignment.Start)
     .scrollable(ScrollDirection.Horizontal)
     .scrollBar(BarState.Off)
-    .height(52)
+    .height(38)
     .width('100%')
   }
 
   @Builder
+  buildCodeGroup(codes: Code[]) {
+    ListItemGroup() {
+      ForEach(codes, (code: Code, idx: number) => {
+        ListItem() {
+          CodeCard({
+            code: code,
+            isSelectionMode: this.isSelectionMode,
+            isSelected: this.selectedKeys.includes(code.selectionKey),
+            hideCodes: this.hideCodes,
+            largeIcons: this.largeIcons,
+            accountConfigured: this.accountConfigured,
+            index: idx,
+            isLast: idx === codes.length - 1,
+            onLongPressAction: () => {
+              this.toggleSelection(code.selectionKey);
+            },
+            onCopied: () => {
+              this.updateMetadataAfterCopy(code);
+            },
+          })
+        }
+      }, (code: Code) => `${code.selectionKey}_${this.sortKey}`)
+    }
+    .width('100%')
+    .borderRadius(Radius.group)
+    .backgroundColor($r('app.color.surface'))
+    .clip(true)
+  }
+
+  @Builder
   buildListArea() {
-    List({ space: 12, scroller: this.scroller }) {
+    List({ space: 10, scroller: this.scroller }) {
       ListItem() { this.buildSearch() }
+
       if (this.hasTrashedCodes() || this.tags.length > 0) {
         ListItem() { this.buildChips() }
       }
+
+      if (this.isTrashOpen) {
+        ListItem() {
+          CalloutBanner({
+            message: S.trashBannerHint(),
+            tone: 'warning',
+            symbol: $r('sys.symbol.trash'),
+          })
+        }
+      }
+
       if (!this.loaded) {
         ListItem() {
           Row() {
-            LoadingProgress().width(40).height(40).color($r('app.color.accent'))
-          }.width('100%').height(200).justifyContent(FlexAlign.Center)
+            LoadingProgress().width(36).height(36).color($r('app.color.accent'))
+          }.width('100%').height(220).justifyContent(FlexAlign.Center)
         }
       } else {
         if (this.migrationRunning) {
           ListItem() {
-            Text(S.offlineMigrationRunning()).fontSize(14).padding(12)
+            Row({ space: 10 }) {
+              LoadingProgress().width(18).height(18).color($r('app.color.accent'))
+              Text(S.offlineMigrationRunning())
+                .fontSize(TypeScale.caption)
+                .fontColor($r('app.color.text_primary'))
+                .layoutWeight(1)
+            }
+            .width('100%')
+            .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+            .borderRadius(Radius.banner)
+            .backgroundColor($r('app.color.accent_surface'))
           }
         } else if (this.migrationStatus !== '') {
           ListItem() {
-            Column() {
-              Text(this.migrationStatus === 'unreadable' ? S.offlineMigrationUnreadable() :
-              (this.migrationStatus === 'uncertain' ? S.offlineMigrationUncertain() : S.offlineMigrationPending()))
-              .fontSize(14)
-              Button(S.retryReadCodes()).onClick(() => { this.migrateOfflineCodes(); })
-            }.padding(12)
-          }
-        }
-        if (this.loadError) {
-          ListItem() {
-            Column() {
-              Text(S.unableToReadCodes())
-              .fontSize(22)
-              .fontWeight(FontWeight.Bold)
-              Text(S.storedCodesReadError())
-              .fontSize(16)
-              .textAlign(TextAlign.Center)
-              .margin({ top: 16 })
-              Button(S.retryReadCodes())
-              .margin({ top: 24 })
-              .onClick(() => {
-                this.loadCodes();
+            Column({ space: 10 }) {
+              CalloutBanner({
+                message: this.migrationStatus === 'unreadable' ? S.offlineMigrationUnreadable() :
+                  (this.migrationStatus === 'uncertain' ? S.offlineMigrationUncertain() : S.offlineMigrationPending()),
+                tone: 'warning',
+                symbol: $r('sys.symbol.exclamationmark_triangle'),
+              })
+              SecondaryButton({
+                label: S.retryReadCodes(),
+                elevated: true,
+                onAction: () => { this.migrateOfflineCodes(); },
               })
             }
-            .padding(24)
             .width('100%')
-            .justifyContent(FlexAlign.Center)
+          }
+        }
+
+        if (this.loadError) {
+          ListItem() {
+            Column({ space: Space.md }) {
+              EmptyStateView({
+                symbol: $r('sys.symbol.exclamationmark_triangle'),
+                title: S.unableToReadCodes(),
+                message: S.storedCodesReadError(),
+              })
+              BusyButton({
+                label: S.retryReadCodes(),
+                onAction: () => { this.loadCodes(); },
+              })
+                .constraintSize({ maxWidth: 260 })
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Center)
+            .padding({ top: Space.lg, bottom: Space.xl })
           }
         } else if (this.filteredCodes.length === 0 && this.searchText === '' && this.noCodesAnywhere()) {
           ListItem() {
-            Column() {
-              SymbolGlyph($r('sys.symbol.lock_shield')).fontSize(64).fontColor([$r('app.color.accent')])
-              .margin({ bottom: 24 })
+            Column({ space: Space.sm }) {
+              Image($r('app.media.ente_auth'))
+                .width(68)
+                .height(68)
+                .borderRadius(18)
+                .shadow({ radius: 14, color: '#18000000', offsetY: 4 })
+                .margin({ bottom: Space.xs })
+                .accessibilityText(S.appName())
+
               Text(S.setupFirstAccount())
-              .fontSize(22)
-              .fontWeight(FontWeight.Bold)
-              .fontColor($r('sys.color.ohos_id_color_primary'))
-              .textAlign(TextAlign.Center)
-              Button(S.scanAQrCode())
-              .width(220)
-              .height(46)
-              .margin({ top: 24 })
-              .backgroundColor($r('app.color.accent'))
-              .onClick(() => {
-                ScannerLauncher.launchScan();
-              })
-              Button(S.importEnterSetupKey())
-              .width(220)
-              .height(46)
-              .margin({ top: 12 })
-              .backgroundColor($r('app.color.page'))
-              .fontColor($r('app.color.accent'))
-              .border({ width: 1, color: $r('app.color.accent') })
-              .onClick(() => {
-                (new EditEntryLauncher()).launchEntry(undefined);
-              })
-              Text(S.importCodes())
-              .fontSize(14)
-              .fontColor($r('app.color.accent'))
-              .margin({ top: 16 })
-              .onClick(() => {
-                ImportLauncher.launch();
-              })
+                .fontSize(22)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('app.color.text_primary'))
+                .textAlign(TextAlign.Center)
+
+              Text(S.hintForMobile())
+                .fontSize(14)
+                .fontColor($r('app.color.text_secondary'))
+                .textAlign(TextAlign.Center)
+                .margin({ bottom: Space.md })
+
+              Column({ space: 10 }) {
+                BusyButton({
+                  label: S.scanAQrCode(),
+                  onAction: () => { ScannerLauncher.launchScan(); },
+                })
+                SecondaryButton({
+                  label: S.importEnterSetupKey(),
+                  elevated: true,
+                  onAction: () => { (new EditEntryLauncher()).launchEntry(undefined); },
+                })
+                GhostActionButton({
+                  label: S.importCodes(),
+                  onAction: () => { ImportLauncher.launch(); },
+                })
+              }
+              .width('100%')
+              .constraintSize({ maxWidth: 300 })
             }
             .width('100%')
-            .justifyContent(FlexAlign.Center)
-            .padding({ left: 24, right: 24, top: 32, bottom: 32 })
+            .alignItems(HorizontalAlign.Center)
+            .padding({ left: Space.lg, right: Space.lg, top: 44, bottom: Space.xxl })
           }
         } else if (this.filteredCodes.length === 0 && !this.hasErrorCodes()) {
           ListItem() {
-            Text(S.noMatchingCodes()).fontSize(16).fontColor($r('sys.color.ohos_id_color_secondary'))
-            .padding(24).width('100%').textAlign(TextAlign.Center)
+            EmptyStateView({
+              symbol: this.searchText.length > 0 ? $r('sys.symbol.magnifyingglass') : $r('sys.symbol.lock_shield'),
+              title: this.searchText.length > 0 ? S.noMatchingCodes() : S.noResult(),
+              message: this.searchText.length > 0 ? '' : S.allTabEmptyHint(),
+            })
           }
         } else {
           if (this.hasErrorCodes()) {
             ListItem() {
-              Row() {
-                Text(S.error())
-                .fontSize(16)
-                .fontWeight(FontWeight.Bold)
-                .fontColor($r('app.color.danger'))
-                Text(S.somethingWentWrongParsingCode(this.allCodes.length))
-                .fontSize(13)
-                .fontColor($r('sys.color.ohos_id_color_primary'))
-                .margin({ left: 8 })
-              }
-              .width('100%')
-              .padding(12)
-              .backgroundColor($r('app.color.surface'))
-              .borderRadius(8)
-            }
-          }
-          ForEach(this.filteredCodes, (code: Code) => {
-            ListItem() {
-              CodeCard({
-                code: code,
-                isSelectionMode: this.isSelectionMode,
-                isSelected: this.selectedKeys.includes(code.selectionKey),
-                hideCodes: this.hideCodes,
-                largeIcons: this.largeIcons,
-                accountConfigured: this.accountConfigured,
-                index: this.filteredCodes.indexOf(code),
-                onLongPressAction: () => {
-                  this.toggleSelection(code.selectionKey);
-                },
-                onCopied: () => {
-                  this.updateMetadataAfterCopy(code);
-                },
+              CalloutBanner({
+                message: S.somethingWentWrongParsingCode(this.allCodes.length),
+                tone: 'danger',
+                symbol: $r('sys.symbol.exclamationmark_triangle'),
               })
             }
-          }, (code: Code) => `${code.selectionKey}_${this.sortKey}`)
+          }
+
+          if (this.hasPinnedSplit()) {
+            ListItem() {
+              SectionHeader({ title: S.pinSectionTitle(), topPadding: 4 })
+            }
+            this.buildCodeGroup(this.pinnedSectionCodes())
+
+            ListItem() {
+              SectionHeader({ title: S.allCodesSectionTitle(), topPadding: 10 })
+            }
+            this.buildCodeGroup(this.regularSectionCodes())
+          } else {
+            this.buildCodeGroup(this.filteredCodes)
+          }
         }
       }
     }
     .layoutWeight(1)
     .width('100%')
+    .constraintSize({ maxWidth: LayoutMetrics.listMaxWidth })
     .scrollBar(BarState.Off)
-    .padding({ left: 16, right: 16 })
+    .padding({ left: LayoutMetrics.pageGutter, right: LayoutMetrics.pageGutter })
     .contentStartOffset(this.topClearance())
-    .contentEndOffset(96 + this.bottomInset())
+    .contentEndOffset(104 + this.bottomInset())
   }
 
   @Builder
   buildSelectionBar() {
-    // Selection action bar
     if (this.isSelectionMode) {
-      Scroll() {
+      Column() {
         Row() {
           Text(S.selectedCount(this.selectedKeys.length))
-          .fontSize(15)
-          .fontColor($r('sys.color.ohos_id_color_primary'))
-          .margin({ left: 20 })
-          if (!this.isTrashOpen) {
-            ActionChip({ label: S.copyCodes(), onTap: () => { this.copySelection(); } })
-            if (this.selectedKeys.length === 1) {
-              ActionChip({ label: S.qrCode(), onTap: () => {
-                const codes = this.codesForKeys();
-                if (codes.length === 1) { this.onShowQr(codes[0]); }
-              } })
-            }
-            if (this.canShareSelection()) {
-              ActionChip({ label: S.share(), onTap: () => {
-                this.onShareCodes(this.codesForKeys());
-              } })
-            }
-          }
-          ActionChip({
-            label: S.pinText(),
-            onTap: () => {
-              this.onPinSelected();
-            },
-          })
-          ActionChip({
-            label: S.addTag(),
-            onTap: () => {
-              this.onAddTag();
-            },
-          })
-          ActionChip({
-            label: S.edit(),
-            onTap: () => {
-              const codes = this.codesForKeys();
-              if (codes.length === 1) {
-                this.onEditCode(codes[0]);
-              }
-            },
-          })
-          if (this.isTrashOpen) {
-            ActionChip({
-              label: S.restore(),
-              onTap: () => {
-                this.onRestoreSelected();
-              },
-            })
-            ActionChip({
-              label: S.delete(),
-              destructive: true,
-              onTap: () => {
-                this.onDeleteSelected();
-              },
-            })
-          } else {
-            ActionChip({
-              label: S.trash(),
-              destructive: true,
-              onTap: () => {
-                this.onTrashSelected();
-              },
-            })
-          }
-          ActionChip({
-            label: S.cancel(),
-            onTap: () => {
-              this.clearSelection();
-            },
-          })
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_secondary'))
+            .layoutWeight(1)
+          Button(S.cancel(), { type: ButtonType.Normal })
+            .height(32)
+            .padding({ left: 10, right: 10 })
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.accent'))
+            .backgroundColor(Color.Transparent)
+            .onClick(() => { this.clearSelection(); })
         }
-        .height(56)
-        .padding({ right: 16 })
-        .backgroundColor($r('app.color.surface'))
-        .border({ width: { top: 1 }, color: $r('sys.color.ohos_id_color_list_separator') })
-      }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
-      .margin({ bottom: this.bottomInset() })
+        .width('100%')
+        .padding({ left: Space.md, right: Space.xs, top: 8, bottom: 2 })
+
+        Scroll() {
+          Row({ space: 4 }) {
+            if (!this.isTrashOpen) {
+              SelectionBarAction({
+                symbol: $r('sys.symbol.doc_text_on_doc_text'),
+                label: S.copyCodes(),
+                onTap: () => { this.copySelection(); },
+              })
+              if (this.selectedKeys.length === 1) {
+                SelectionBarAction({
+                  symbol: $r('sys.symbol.qrcode'),
+                  label: S.qrCode(),
+                  onTap: () => {
+                    const codes = this.codesForKeys();
+                    if (codes.length === 1) { this.onShowQr(codes[0]); }
+                  },
+                })
+              }
+              if (this.canShareSelection()) {
+                SelectionBarAction({
+                  symbol: $r('sys.symbol.share'),
+                  label: S.share(),
+                  onTap: () => { this.onShareCodes(this.codesForKeys()); },
+                })
+              }
+            }
+            SelectionBarAction({
+              symbol: $r('sys.symbol.pin'),
+              label: S.pinText(),
+              onTap: () => { this.onPinSelected(); },
+            })
+            SelectionBarAction({
+              symbol: $r('sys.symbol.label'),
+              label: S.addTag(),
+              onTap: () => { this.onAddTag(); },
+            })
+            if (this.selectedKeys.length === 1) {
+              SelectionBarAction({
+                symbol: $r('sys.symbol.square_and_pencil'),
+                label: S.edit(),
+                onTap: () => {
+                  const codes = this.codesForKeys();
+                  if (codes.length === 1) { this.onEditCode(codes[0]); }
+                },
+              })
+            }
+            if (this.isTrashOpen) {
+              SelectionBarAction({
+                symbol: $r('sys.symbol.arrow_counterclockwise'),
+                label: S.restore(),
+                onTap: () => { this.onRestoreSelected(); },
+              })
+              SelectionBarAction({
+                symbol: $r('sys.symbol.trash'),
+                label: S.delete(),
+                destructive: true,
+                onTap: () => { this.onDeleteSelected(); },
+              })
+            } else {
+              SelectionBarAction({
+                symbol: $r('sys.symbol.trash'),
+                label: S.trash(),
+                destructive: true,
+                onTap: () => { this.onTrashSelected(); },
+              })
+            }
+          }
+          .padding({ left: Space.sm, right: Space.sm, bottom: 8 })
+        }
+        .width('100%')
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+      }
+      .width('100%')
+      .backgroundColor($r('app.color.surface'))
+      .border({ width: { top: LayoutMetrics.dividerStroke }, color: $r('app.color.divider') })
+      .padding({ bottom: this.bottomInset() })
+      .transition(TransitionEffect.move(TransitionEdge.BOTTOM).animation({ duration: Motion.standard, curve: Curve.EaseOut }))
     }
   }
 
   @Builder
   buildAddSheet() {
     Column() {
-      MenuRow({
-        label: S.scanAQrCode(),
-        onTap: () => {
-          this.navigateFromSheet('scanner');
-        },
-      })
-      MenuRow({
-        label: S.enterDetailsManually(),
-        onTap: () => {
-          this.navigateFromSheet('setup');
-        },
-      })
-      MenuRow({
-        label: S.importCodes(),
-        onTap: () => {
-          this.navigateFromSheet('import');
-        },
-      })
+      Column() {
+        SheetActionRow({
+          symbol: $r('sys.symbol.qrcode'),
+          label: S.scanAQrCode(),
+          accent: true,
+          onTap: () => { this.navigateFromSheet('scanner'); },
+        })
+        InsetDivider({ insetStart: 62, insetEnd: 16 })
+        SheetActionRow({
+          symbol: $r('sys.symbol.keyboard'),
+          label: S.enterDetailsManually(),
+          onTap: () => { this.navigateFromSheet('setup'); },
+        })
+        InsetDivider({ insetStart: 62, insetEnd: 16 })
+        SheetActionRow({
+          symbol: $r('sys.symbol.download'),
+          label: S.importCodes(),
+          onTap: () => { this.navigateFromSheet('import'); },
+        })
+      }
+      .width('100%')
+      .borderRadius(Radius.group)
+      .backgroundColor($r('app.color.surface'))
+      .clip(true)
     }
     .width('100%')
-    .padding({ top: 8 })
+    .padding({ left: Space.md, right: Space.md, top: Space.xs, bottom: Space.lg })
   }
 
   @Builder
   buildSortSheet() {
     Column() {
-      ForEach(this.sortEntries, (entry: SortEntry) => {
-        MenuRow({
-          label: entry.label,
-          checked: this.sortKey === entry.key,
-          onTap: () => {
-            this.sortKey = entry.key;
-            PreferenceService.setCodeSortKey(entry.key);
-            this.closeSheet();
-            this.applyFiltering();
-            if (entry.key === CodeSortKey.manual) {
-              ReorderLauncher.launch(this.allCodes);
-            }
-          },
-        })
-      }, (entry: SortEntry) => entry.label)
+      Column() {
+        ForEach(this.sortEntries, (entry: SortEntry, idx: number) => {
+          MenuRow({
+            label: entry.label,
+            checked: this.sortKey === entry.key,
+            isLast: idx === this.sortEntries.length - 1,
+            onTap: () => {
+              this.sortKey = entry.key;
+              PreferenceService.setCodeSortKey(entry.key);
+              this.closeSheet();
+              this.applyFiltering();
+              if (entry.key === CodeSortKey.manual) {
+                ReorderLauncher.launch(this.allCodes);
+              }
+            },
+          })
+        }, (entry: SortEntry) => entry.label)
+      }
+      .width('100%')
+      .borderRadius(Radius.group)
+      .backgroundColor($r('app.color.surface'))
+      .clip(true)
     }
     .width('100%')
-    .padding({ top: 8 })
+    .padding({ left: Space.md, right: Space.md, top: Space.xs, bottom: Space.lg })
   }
 }
 
-/**
- * Simple chip for the filter row.
- *
- * `label` and `selected` MUST be `@Prop`: a plain (undecorated) member of a
- * child `@Component` is initialised once from the parent and never updated, so
- * the All/Trash selection highlight never moved even though the parent's state
- * did. DEVICE VERIFIED: tapping Trash fired its handler and `isTrashOpen`
- * became true, but the chip stayed grey. `CodeCard` already used `@Prop`.
- */
 @Component
 struct ChipItem {
   @Prop label: string = '';
@@ -1039,20 +1083,22 @@ struct ChipItem {
   };
 
   build() {
-    Button(this.label)
-      .height(40)
-      .fontSize(14)
-      .fontColor(this.selected ? $r('app.color.on_accent') : $r('sys.color.ohos_id_color_primary'))
-      .padding({ left: 16, right: 16, top: 7, bottom: 7 })
-      .backgroundColor(this.selected ? $r('app.color.accent') : $r('sys.color.ohos_id_color_component_normal'))
-      .type(ButtonType.Normal).borderRadius(18).clip(true)
+    Button(this.label, { type: ButtonType.Normal })
+      .height(32)
+      .fontSize(13)
+      .fontWeight(this.selected ? FontWeight.Medium : FontWeight.Regular)
+      .fontColor(this.selected ? $r('app.color.on_accent') : $r('app.color.text_secondary'))
+      .padding({ left: 14, right: 14 })
+      .backgroundColor(this.selected ? $r('app.color.accent_fill') : $r('app.color.surface'))
+      .borderRadius(16)
+      .clip(true)
+      .animation({ duration: Motion.quick, curve: Curve.EaseOut })
       .onClick(() => {
         this.onTap();
       })
   }
 }
 
-/** Sort option entry model. */
 class SortEntry {
   label: string = '';
   key: CodeSortKey = CodeSortKey.issuerName;
@@ -1064,50 +1110,112 @@ class SortEntry {
 }
 
 @Component
-struct ActionChip {
-  label: string = '';
-  onTap: () => void = () => {
-  };
-  destructive: boolean = false;
+struct SelectionBarAction {
+  @Prop symbol: Resource = $r('sys.symbol.pin');
+  @Prop label: string = '';
+  @Prop destructive: boolean = false;
+  onTap: () => void = () => {};
 
   build() {
-    Button(this.label)
-      .height(44)
-      .fontSize(13)
-      .fontColor(this.destructive ? $r('app.color.danger') : $r('app.color.accent'))
-      .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-      .backgroundColor($r('sys.color.ohos_id_color_component_normal'))
-      .type(ButtonType.Normal).borderRadius(14).clip(true)
-      .margin({ left: 8 })
-      .onClick(() => {
-        this.onTap();
-      })
+    Button({ type: ButtonType.Normal }) {
+      Column({ space: 4 }) {
+        SymbolGlyph(this.symbol)
+          .fontSize(20)
+          .fontColor([this.destructive ? $r('app.color.danger') : $r('app.color.text_primary')])
+        Text(this.label)
+          .fontSize(11)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.destructive ? $r('app.color.danger') : $r('app.color.text_secondary'))
+          .maxLines(1)
+      }
+      .alignItems(HorizontalAlign.Center)
+      .justifyContent(FlexAlign.Center)
+      .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+    }
+    .constraintSize({ minWidth: 62, minHeight: 54 })
+    .borderRadius(Radius.control)
+    .backgroundColor(Color.Transparent)
+    .accessibilityText(this.label)
+    .onClick(() => { this.onTap(); })
+  }
+}
+
+@Component
+struct SheetActionRow {
+  @Prop symbol: Resource = $r('sys.symbol.qrcode');
+  @Prop label: string = '';
+  @Prop accent: boolean = false;
+  onTap: () => void = () => {};
+
+  build() {
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: 12 }) {
+        Stack() {
+          SymbolGlyph(this.symbol)
+            .fontSize(18)
+            .fontColor([this.accent ? $r('app.color.accent') : $r('app.color.text_primary')])
+        }
+        .width(36)
+        .height(36)
+        .borderRadius(Radius.sm)
+        .backgroundColor(this.accent ? $r('app.color.accent_surface') : $r('app.color.surface_secondary'))
+
+        Text(this.label)
+          .fontSize(TypeScale.body)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary'))
+          .layoutWeight(1)
+
+        SymbolGlyph($r('sys.symbol.chevron_right'))
+          .fontSize(15)
+          .fontColor([$r('app.color.text_tertiary')])
+      }
+      .width('100%')
+      .padding({ left: 14, right: 16, top: 12, bottom: 12 })
+    }
+    .width('100%')
+    .constraintSize({ minHeight: 60 })
+    .backgroundColor(Color.Transparent)
+    .onClick(() => { this.onTap(); })
   }
 }
 
 @Component
 struct MenuRow {
   @Prop label: string = '';
+  @Prop checked: boolean = false;
+  @Prop isLast: boolean = true;
   onTap: () => void = () => {
   };
-  @Prop checked: boolean = false;
 
   build() {
-    Row() {
-      Text(this.label)
-        .fontSize(16)
-        .fontColor($r('sys.color.ohos_id_color_primary'))
-        .layoutWeight(1)
-      if (this.checked) {
-        SymbolGlyph($r('sys.symbol.checkmark')).fontSize(20).fontColor([$r('app.color.accent')])
+    Column() {
+      Button({ type: ButtonType.Normal }) {
+        Row() {
+          Text(this.label)
+            .fontSize(TypeScale.body)
+            .fontWeight(this.checked ? FontWeight.Medium : FontWeight.Regular)
+            .fontColor(this.checked ? $r('app.color.accent') : $r('app.color.text_primary'))
+            .layoutWeight(1)
+          if (this.checked) {
+            SymbolGlyph($r('sys.symbol.checkmark'))
+              .fontSize(18)
+              .fontColor([$r('app.color.accent')])
+          }
+        }
+        .width('100%')
+        .padding({ left: 18, right: 18, top: 14, bottom: 14 })
+      }
+      .width('100%')
+      .constraintSize({ minHeight: 52 })
+      .backgroundColor(Color.Transparent)
+      .onClick(() => {
+        this.onTap();
+      })
+      if (!this.isLast) {
+        InsetDivider({ insetStart: 18, insetEnd: 18 })
       }
     }
-    .width('100%')
-    .height(48)
-    .padding({ left: 24, right: 24 })
-    .onClick(() => {
-      this.onTap();
-    })
   }
 }
 
@@ -1119,7 +1227,7 @@ export class ConfirmDialog {
         title: title,
         message: message,
         buttons: [
-          { text: S.cancel(), color: $r('sys.color.ohos_id_color_secondary') },
+          { text: S.cancel(), color: $r('app.color.text_secondary') },
           { text: confirmLabel, color: confirmLabel === S.delete() ? $r('app.color.danger') : $r('app.color.accent') },
         ],
       }).then((result) => {

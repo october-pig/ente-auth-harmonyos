@@ -4,7 +4,16 @@
  * email step → OTT step → password step (set or reentry) → recovery key
  * (signup) / SRP login / 2FA / recovery-by-key branches.
  */
-import { PageHeader, BusyButton } from '../components/NativeControls';
+import {
+  BusyButton,
+  CalloutBanner,
+  FormFieldLabel,
+  GhostActionButton,
+  MnemonicGrid,
+  PageHeader,
+  PasswordStrengthBar,
+  SecondaryButton,
+} from '../components/NativeControls';
 import { promptAction } from '@kit.ArkUI';
 import { Configuration } from '../account/Configuration';
 import { UserService, SrpAttributes, PostLoginStep } from '../account/UserService';
@@ -18,6 +27,7 @@ import { LoginModeParam, EmailFlowParam, SrpLoginParam, KeyGenResultParam, Sessi
 import { AuthenticatorService } from '../services/AuthenticatorService';
 import { isValidEmail } from '../utils/Clipboard';
 import { Events, EventBus } from '../events/EventBus';
+import { LayoutMetrics, Radius, Space, TypeScale } from '../theme/DesignTokens';
 
 export const MILD_STRENGTH_THRESHOLD: number = 0.4;
 
@@ -45,56 +55,122 @@ export function estimatePasswordStrength(password: string): number {
 
 @Component
 export struct OnboardingPage {
+  @StorageProp('uiStatusTopPx') statusTopPx: number = 0;
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   @State busy: boolean = false;
+
+  private topInset(): number {
+    return this.getUIContext().px2vp(this.statusTopPx);
+  }
+
+  private bottomInset(): number {
+    return this.getUIContext().px2vp(this.bottomPx);
+  }
 
   build() {
     Column() {
-      Column() {
-        Text('ente')
-          .fontSize(40)
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.accent'))
-        Text('Auth')
-          .fontSize(18)
-          .fontColor($r('sys.color.ohos_id_color_secondary'))
-          .margin({ top: 4 })
+      // Quiet top-right self-hosted server trigger
+      Row() {
+        Blank()
+        Button({ type: ButtonType.Normal }) {
+          Row({ space: 6 }) {
+            SymbolGlyph($r('sys.symbol.cloud'))
+              .fontSize(15)
+              .fontColor([$r('app.color.text_secondary')])
+            Text(S.serverEndpoint())
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_secondary'))
+          }
+          .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+        }
+        .height(36)
+        .borderRadius(18)
+        .backgroundColor($r('app.color.surface'))
+        .enabled(!this.busy)
+        .onClick(() => { Router.push('endpoint', undefined); })
+      }
+      .width('100%')
+      .padding({ left: Space.lg, right: Space.lg, top: this.topInset() + 12 })
+
+      // Calm, confident brand focal block
+      Column({ space: 10 }) {
+        Image($r('app.media.ente_auth'))
+          .width(80)
+          .height(80)
+          .borderRadius(22)
+          .shadow({ radius: 20, color: '#1F000000', offsetY: 6 })
+          .accessibilityText(S.appName())
+          .margin({ bottom: 8 })
+
+        Row({ space: 6 }) {
+          Text('ente')
+            .fontSize(32)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_primary'))
+          Text('Auth')
+            .fontSize(32)
+            .fontWeight(FontWeight.Regular)
+            .fontColor($r('app.color.accent'))
+        }
+
+        Text(S.loginIntro())
+          .fontSize(15)
+          .lineHeight(22)
+          .fontColor($r('app.color.text_secondary'))
+          .textAlign(TextAlign.Center)
+          .constraintSize({ maxWidth: 300 })
       }
       .width('100%')
       .layoutWeight(1)
       .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+      .padding({ left: Space.xl, right: Space.xl })
 
-      Column() {
-        Button(S.login())
-          .width('100%')
-          .height(48)
-          .backgroundColor($r('app.color.accent'))
-          .onClick(() => {
+      // Grounded bottom action dock
+      Column({ space: 10 }) {
+        BusyButton({
+          label: S.login(),
+          busy: false,
+          buttonEnabled: !this.busy,
+          onAction: () => {
             Router.push('login-email', new LoginModeParam(false));
-          })
-        Button(S.createAccount())
-          .width('100%')
-          .height(48)
-          .margin({ top: 12 })
-          .backgroundColor($r('app.color.page'))
-          .fontColor($r('app.color.accent'))
-          .border({ width: 1, color: $r('app.color.accent') })
-          .onClick(() => {
+          },
+        })
+        SecondaryButton({
+          label: S.createAccount(),
+          elevated: true,
+          buttonEnabled: !this.busy,
+          onAction: () => {
             Router.push('login-email', new LoginModeParam(true));
-          })
-        Button(S.serverEndpoint()).onClick(() => { Router.push('endpoint', undefined); })
-        Text(S.useOffline())
-          .fontSize(15)
-          .fontColor($r('app.color.accent'))
-          .margin({ top: 16 })
-          .onClick(() => {
+          },
+        })
+        GhostActionButton({
+          label: S.useOffline(),
+          buttonEnabled: !this.busy,
+          onAction: () => {
             this.optOffline();
-          })
+          },
+        })
+        Text(S.unofficialPort())
+          .fontSize(11)
+          .lineHeight(16)
+          .fontColor($r('app.color.text_tertiary'))
+          .textAlign(TextAlign.Center)
+          .width('100%')
+          .margin({ top: 4 })
       }
       .width('100%')
-      .padding({ left: 24, right: 24, bottom: 40 })
+      .constraintSize({ maxWidth: LayoutMetrics.formMaxWidth })
+      .padding({
+        left: Space.xl,
+        right: Space.xl,
+        bottom: Space.lg + this.bottomInset(),
+      })
     }
     .width('100%')
     .height('100%')
+    .alignItems(HorizontalAlign.Center)
     .backgroundColor($r('app.color.page'))
   }
 
@@ -118,6 +194,7 @@ export struct OnboardingPage {
 /** Combined login surface; signup and email verification retain their staged flows. */
 @Component
 export struct EmailEntryPage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   @State email: string = '';
   @State password: string = '';
   @State isSignup: boolean = false;
@@ -134,39 +211,116 @@ export struct EmailEntryPage {
 
   build() {
     Column() {
-      PageHeader({ title: this.isSignup ? S.createAccount() : S.login(), backEnabled: !this.busy,
-        onBack: () => { Router.back(); } })
+      PageHeader({
+        title: this.isSignup ? S.createAccount() : S.login(),
+        backEnabled: !this.busy,
+        onBack: () => { Router.back(); },
+      })
+
       Scroll() {
-        Column({ space: 12 }) {
-          Image($r('app.media.ente_auth')).width(64).height(64).borderRadius(16)
-            .accessibilityText(S.appName()).margin({ bottom: 8 })
-          Text(this.isSignup ? S.createAccount() : S.loginIntro()).fontSize(26).fontWeight(FontWeight.Bold)
-            .fontColor($r('sys.color.ohos_id_color_primary')).width('100%')
-          Text(this.isSignup ? S.signupHelp() : S.loginHelp()).fontSize(15).fontColor($r('sys.color.ohos_id_color_secondary'))
-            .width('100%').margin({ bottom: 16 })
-          Text(S.email()).fontSize(14).fontWeight(FontWeight.Medium).width('100%')
-          TextInput({ text: this.email, placeholder: S.email() })
-            .height(52).type(InputType.Email).enabled(!this.busy)
-            .onChange((v: string) => { this.email = v; })
-          if (!this.isSignup) {
-            Text(S.password()).fontSize(14).fontWeight(FontWeight.Medium).width('100%').margin({ top: 8 })
-            TextInput({ text: this.password, placeholder: S.password() })
-              .height(52).type(InputType.Password).enabled(!this.busy)
-              .onChange((v: string) => { this.password = v; })
-              .onSubmit(() => { this.submit(); })
+        Column() {
+          Row({ space: 12 }) {
+            Image($r('app.media.ente_auth'))
+              .width(44)
+              .height(44)
+              .borderRadius(12)
+              .accessibilityText(S.appName())
+            Column({ space: 2 }) {
+              Text(this.isSignup ? S.createAccount() : S.loginIntro())
+                .fontSize(20)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('app.color.text_primary'))
+                .width('100%')
+              Text(this.isSignup ? S.signupHelp() : S.loginHelp())
+                .fontSize(13)
+                .lineHeight(18)
+                .fontColor($r('app.color.text_secondary'))
+                .width('100%')
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
           }
-          BusyButton({ label: this.isSignup ? S.continuePage() : S.login(), busy: this.busy,
-            onAction: () => { this.submit(); } }).margin({ top: 16 })
-          if (!this.isSignup) {
-            Button(S.forgotPassword()).type(ButtonType.Normal).backgroundColor(Color.Transparent)
-              .fontColor($r('app.color.accent')).height(48).enabled(!this.busy)
-              .onClick(() => { this.requestEmailLogin(); })
+          .width('100%')
+          .alignItems(VerticalAlign.Top)
+          .margin({ bottom: Space.lg })
+
+          // Grouped credential surface
+          Column() {
+            FormFieldLabel({ label: S.email(), topMargin: 0 })
+            TextInput({ text: this.email, placeholder: S.email() })
+              .height(LayoutMetrics.inputHeight)
+              .borderRadius(Radius.control)
+              .backgroundColor($r('app.color.surface_secondary'))
+              .fontColor($r('app.color.text_primary'))
+              .placeholderColor($r('app.color.text_tertiary'))
+              .type(InputType.Email)
+              .enterKeyType(this.isSignup ? EnterKeyType.Done : EnterKeyType.Next)
+              .enabled(!this.busy)
+              .onChange((v: string) => { this.email = v; })
+              .onSubmit(() => {
+                if (this.isSignup) { this.submit(); }
+              })
+
+            if (!this.isSignup) {
+              FormFieldLabel({ label: S.password(), topMargin: 16 })
+              TextInput({ text: this.password, placeholder: S.password() })
+                .height(LayoutMetrics.inputHeight)
+                .borderRadius(Radius.control)
+                .backgroundColor($r('app.color.surface_secondary'))
+                .fontColor($r('app.color.text_primary'))
+                .placeholderColor($r('app.color.text_tertiary'))
+                .type(InputType.Password)
+                .enterKeyType(EnterKeyType.Done)
+                .enabled(!this.busy)
+                .onChange((v: string) => { this.password = v; })
+                .onSubmit(() => { this.submit(); })
+            }
           }
-          Text(S.unofficialPort()).fontSize(12).fontColor($r('sys.color.ohos_id_color_secondary'))
-            .width('100%').margin({ top: 20 })
-        }.width('100%').constraintSize({ maxWidth: 520 }).padding({ left: 24, right: 24, top: 20, bottom: 32 })
-      }.layoutWeight(1).width('100%').scrollBar(BarState.Off)
-    }.width('100%').height('100%').backgroundColor($r('app.color.page'))
+          .width('100%')
+          .padding(Space.md)
+          .borderRadius(Radius.group)
+          .backgroundColor($r('app.color.surface'))
+
+          BusyButton({
+            label: this.isSignup ? S.continuePage() : S.login(),
+            busy: this.busy,
+            onAction: () => { this.submit(); },
+          })
+            .margin({ top: Space.lg })
+
+          if (!this.isSignup) {
+            GhostActionButton({
+              label: S.forgotPassword(),
+              buttonEnabled: !this.busy,
+              onAction: () => { this.requestEmailLogin(); },
+            })
+              .margin({ top: Space.xs })
+          }
+
+          Text(S.unofficialPort())
+            .fontSize(12)
+            .lineHeight(18)
+            .fontColor($r('app.color.text_tertiary'))
+            .width('100%')
+            .margin({ top: Space.lg })
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: LayoutMetrics.formMaxWidth })
+        .padding({
+          left: Space.lg,
+          right: Space.lg,
+          top: Space.sm,
+          bottom: Space.xl + this.getUIContext().px2vp(this.bottomPx),
+        })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor($r('app.color.page'))
   }
 
   private async requestEmailLogin(): Promise<void> {
@@ -195,15 +349,8 @@ export struct EmailEntryPage {
     const password = this.password;
     this.busy = true;
     try {
-      // Persisted before any network call, and awaited: an un-awaited write
-      // could be lost while the OTT request is already in flight.
       await Configuration.instance.setEmail(email);
       if (!this.isSignup) {
-        // The SRP-vs-OTT decision is a service-level state-machine step, not a
-        // page detail, so it is executed (and tested) in UserService. It returns
-        // undefined for a 404 AND for every other failure, which is upstream
-        // parity — upstream's catch falls through to OTT for any error and only
-        // logs the non-404 ones (finding M).
         const attrs: SrpAttributes | undefined =
           await UserService.resolveSrpAttributesForLogin(email);
         if (attrs !== undefined) {
@@ -226,6 +373,7 @@ export struct EmailEntryPage {
 
 @Component
 export struct OtpEntryPage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   @State code: string = '';
   @State busy: boolean = false;
   @State isSignup: boolean = false;
@@ -241,40 +389,79 @@ export struct OtpEntryPage {
 
   build() {
     Column() {
-      TopBarSimple({ title: S.enterCode(), onBack: () => {
-        Router.back();
-      }})
-      Column() {
-        Text(S.enterCode())
-          .fontSize(22)
-          .fontWeight(FontWeight.Bold)
-        TextInput({ text: this.code, placeholder: '123456' })
-          .height(52)
-          .type(InputType.Number)
-          .maxLength(6)
-          .fontSize(22)
-          .textAlign(TextAlign.Center)
-          .margin({ top: 24 })
-          .onChange((v: string) => {
-            this.code = v;
+      PageHeader({
+        title: S.enterCode(),
+        backEnabled: !this.busy,
+        onBack: () => { Router.back(); },
+      })
+
+      Scroll() {
+        Column({ space: Space.md }) {
+          if (this.email.length > 0) {
+            Text(S.verifyEmailBody(this.email))
+              .fontSize(15)
+              .lineHeight(22)
+              .fontColor($r('app.color.text_secondary'))
+              .width('100%')
+          }
+
+          Column() {
+            FormFieldLabel({ label: S.verificationCode(), topMargin: 0 })
+            TextInput({ text: this.code, placeholder: '000000' })
+              .height(56)
+              .borderRadius(Radius.control)
+              .backgroundColor($r('app.color.surface_secondary'))
+              .fontColor($r('app.color.text_primary'))
+              .placeholderColor($r('app.color.text_tertiary'))
+              .type(InputType.Number)
+              .maxLength(6)
+              .fontSize(26)
+              .fontWeight(FontWeight.Bold)
+              .fontFeature('"tnum" 1')
+              .letterSpacing(8)
+              .textAlign(TextAlign.Center)
+              .enabled(!this.busy)
+              .onChange((v: string) => { this.code = v; })
+              .onSubmit(() => { this.verify(); })
+          }
+          .width('100%')
+          .padding(Space.md)
+          .borderRadius(Radius.group)
+          .backgroundColor($r('app.color.surface'))
+
+          BusyButton({
+            label: S.verify(),
+            busy: this.busy,
+            buttonEnabled: this.code.trim().length > 0,
+            onAction: () => { this.verify(); },
           })
-        BusyButton({ label: S.verify(), busy: this.busy, onAction: () => { this.verify(); } })
-          .margin({ top: 24 })
-        Text(S.resendCode())
-          .fontSize(14)
-          .fontColor($r('app.color.accent'))
-          .margin({ top: 16 })
-          .onClick(() => {
-            UserService.sendOtt(this.email, this.isSignup ? 'signup' : 'login', true)
-              .then(() => Toast.show(S.resendCode()));
+
+          GhostActionButton({
+            label: S.resendCode(),
+            buttonEnabled: !this.busy,
+            onAction: () => {
+              UserService.sendOtt(this.email, this.isSignup ? 'signup' : 'login', true)
+                .then(() => Toast.show(S.resendCode()));
+            },
           })
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: LayoutMetrics.formMaxWidth })
+        .padding({
+          left: Space.lg,
+          right: Space.lg,
+          top: Space.md,
+          bottom: Space.xl + this.getUIContext().px2vp(this.bottomPx),
+        })
       }
-      .width('100%')
       .layoutWeight(1)
-      .padding({ left: 24, right: 24, top: 48 })
+      .width('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
     }
     .width('100%')
     .height('100%')
+    .backgroundColor($r('app.color.page'))
   }
 
   private async verify(): Promise<void> {
@@ -295,10 +482,8 @@ export struct OtpEntryPage {
       }
       await UserService.saveLoginResponse(response, Configuration.instance);
       if (response.encryptedToken !== undefined) {
-        // Existing account → password reentry (or recovery).
         Router.push('password-reenter', undefined);
       } else {
-        // New account → set password.
         Router.push('password-set', undefined);
       }
     } catch (e) {
@@ -311,42 +496,78 @@ export struct OtpEntryPage {
 
 @Component
 export struct PasswordSetPage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   @State password: string = '';
   @State confirmPassword: string = '';
   @State busy: boolean = false;
 
   build() {
     Column() {
-      TopBarSimple({ title: S.createAccount(), onBack: () => {
-        Router.back();
-      }})
-      Column() {
-        Text(S.password())
-          .fontSize(22)
-          .fontWeight(FontWeight.Bold)
-        TextInput({ text: this.password, placeholder: S.password() })
-          .height(46)
-          .type(InputType.Password)
-          .margin({ top: 24 })
-          .onChange((v: string) => {
-            this.password = v;
+      PageHeader({
+        title: S.createAccount(),
+        backEnabled: !this.busy,
+        onBack: () => { Router.back(); },
+      })
+
+      Scroll() {
+        Column({ space: Space.md }) {
+          Column() {
+            FormFieldLabel({ label: S.password(), topMargin: 0 })
+            TextInput({ text: this.password, placeholder: S.password() })
+              .height(LayoutMetrics.inputHeight)
+              .borderRadius(Radius.control)
+              .backgroundColor($r('app.color.surface_secondary'))
+              .fontColor($r('app.color.text_primary'))
+              .placeholderColor($r('app.color.text_tertiary'))
+              .type(InputType.Password)
+              .enabled(!this.busy)
+              .onChange((v: string) => { this.password = v; })
+
+            PasswordStrengthBar({
+              strength: estimatePasswordStrength(this.password),
+              visible: this.password.length > 0,
+            })
+
+            FormFieldLabel({ label: S.confirmPassword(), topMargin: 16 })
+            TextInput({ text: this.confirmPassword, placeholder: S.confirmPassword() })
+              .height(LayoutMetrics.inputHeight)
+              .borderRadius(Radius.control)
+              .backgroundColor($r('app.color.surface_secondary'))
+              .fontColor($r('app.color.text_primary'))
+              .placeholderColor($r('app.color.text_tertiary'))
+              .type(InputType.Password)
+              .enabled(!this.busy)
+              .onChange((v: string) => { this.confirmPassword = v; })
+              .onSubmit(() => { this.completeSignup(); })
+          }
+          .width('100%')
+          .padding(Space.md)
+          .borderRadius(Radius.group)
+          .backgroundColor($r('app.color.surface'))
+
+          BusyButton({
+            label: S.continuePage(),
+            busy: this.busy,
+            onAction: () => { this.completeSignup(); },
           })
-        TextInput({ text: this.confirmPassword, placeholder: S.confirmPassword() })
-          .height(46)
-          .type(InputType.Password)
-          .margin({ top: 12 })
-          .onChange((v: string) => {
-            this.confirmPassword = v;
-          })
-        BusyButton({ label: S.continuePage(), busy: this.busy, onAction: () => { this.completeSignup(); } })
-          .margin({ top: 24 })
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: LayoutMetrics.formMaxWidth })
+        .padding({
+          left: Space.lg,
+          right: Space.lg,
+          top: Space.md,
+          bottom: Space.xl + this.getUIContext().px2vp(this.bottomPx),
+        })
       }
-      .width('100%')
       .layoutWeight(1)
-      .padding({ left: 24, right: 24, top: 48 })
+      .width('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
     }
     .width('100%')
     .height('100%')
+    .backgroundColor($r('app.color.page'))
   }
 
   private async completeSignup(): Promise<void> {
@@ -367,14 +588,6 @@ export struct PasswordSetPage {
       const revision = config.getAccountRevision();
       const result: KeyGenResult = await config.generateKey(this.password);
       config.assertRevision(revision);
-      // NOTHING irreversible happens here. Upstream generates the keys and then
-      // routes straight to the recovery-key page
-      // (password_entry_page.dart:526 -> :563-574); the account-setup
-      // transaction (PUT /users/attributes + all persistence + SRP) runs only
-      // from RecoveryKeyPage's onDone, i.e. after the user confirms they saved
-      // the recovery key. Uploading or persisting keyAttributes here would
-      // commit the account before the user has ever seen the recovery key
-      // (finding C).
       Router.push('recovery-key', new KeyGenResultParam(result, revision));
     } catch (e) {
       Toast.show((e as Error).message);
@@ -386,6 +599,7 @@ export struct PasswordSetPage {
 
 @Component
 export struct RecoveryKeyPage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   @State mnemonic: string = '';
   @State ready: boolean = false;
   @State busy: boolean = false;
@@ -416,52 +630,62 @@ export struct RecoveryKeyPage {
 
   build() {
     Column() {
-      TopBarSimple({ title: S.recoveryKeyTitle(), onBack: () => {
-      }})
-      Column() {
-        Text(S.recoveryKeyDescription())
-          .fontSize(15)
-          .fontColor($r('sys.color.ohos_id_color_primary'))
-          .textAlign(TextAlign.Center)
-        if (this.ready) {
-          Text(this.mnemonic)
-            .fontSize(17)
-            .fontColor($r('sys.color.ohos_id_color_primary'))
-            .lineHeight(28)
-            .textAlign(TextAlign.Center)
-            .margin({ top: 24 })
-            .padding(16)
-            .backgroundColor($r('app.color.surface'))
-            .borderRadius(8)
-        }
-        Button(S.iHaveSavedMyRecoveryKey())
-          .width('100%')
-          .height(46)
-          .margin({ top: 24 })
-          .backgroundColor($r('app.color.accent'))
-          .enabled(this.ready && !this.busy)
-          .onClick(() => {
-            this.finishSignup();
+      PageHeader({
+        title: S.recoveryKeyTitle(),
+        showBack: false,
+      })
+
+      Scroll() {
+        Column({ space: Space.md }) {
+          CalloutBanner({
+            message: S.recoveryKeyDescription(),
+            tone: 'warning',
+            symbol: $r('sys.symbol.key_shield'),
           })
+
+          if (this.ready) {
+            MnemonicGrid({ phrase: this.mnemonic })
+          } else {
+            Row() {
+              LoadingProgress().width(36).height(36).color($r('app.color.accent'))
+            }
+            .width('100%')
+            .height(220)
+            .justifyContent(FlexAlign.Center)
+          }
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: LayoutMetrics.formMaxWidth })
+        .padding({ left: Space.md, right: Space.md, top: Space.xs, bottom: Space.lg })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
+
+      Column() {
+        BusyButton({
+          label: S.iHaveSavedMyRecoveryKey(),
+          busy: this.busy,
+          buttonEnabled: this.ready,
+          onAction: () => { this.finishSignup(); },
+        })
       }
       .width('100%')
-      .layoutWeight(1)
-      .justifyContent(FlexAlign.Center)
-      .padding({ left: 24, right: 24 })
+      .constraintSize({ maxWidth: LayoutMetrics.formMaxWidth })
+      .padding({
+        left: Space.md,
+        right: Space.md,
+        top: Space.sm,
+        bottom: Space.md + this.getUIContext().px2vp(this.bottomPx),
+      })
     }
     .width('100%')
     .height('100%')
+    .alignItems(HorizontalAlign.Center)
+    .backgroundColor($r('app.color.page'))
   }
 
-  /**
-   * Runs only after the user taps "I have saved my recovery key" — the port of
-   * upstream `RecoveryKeyPage._saveKeys` -> `onDone`
-   * (recovery_key_page.dart:306-312 -> password_entry_page.dart:532-560).
-   *
-   * `UserService.setAttributes` owns the whole transaction (PUT, master key,
-   * secret key, keyAttributes, non-fatal SRP). The UI must not perform any part
-   * of it.
-   */
   private async finishSignup(): Promise<void> {
     if (this.busy || this.result === undefined) {
       return;
@@ -489,49 +713,74 @@ export struct RecoveryKeyPage {
 
 @Component
 export struct PasswordReentryPage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   @State password: string = '';
   @State busy: boolean = false;
   @State showRecovery: boolean = false;
   private attrs: object | undefined = undefined;
-  /** Needed by the SRP retry; upstream reads `config.getEmail()` (page :40). */
   private email: string = '';
 
   aboutToAppear(): void {
-    // Password reentry reads everything from Configuration; no params needed.
     this.email = Configuration.instance.getEmail() ?? '';
   }
 
   build() {
     Column() {
-      TopBarSimple({ title: S.login(), onBack: () => {
-      }})
-      Column() {
-        Text(S.password())
-          .fontSize(22)
-          .fontWeight(FontWeight.Bold)
-        TextInput({ text: this.password, placeholder: S.password() })
-          .height(46)
-          .type(InputType.Password)
-          .margin({ top: 24 })
-          .onChange((v: string) => {
-            this.password = v;
+      PageHeader({
+        title: S.login(),
+        subtitle: this.email,
+        showBack: false,
+      })
+
+      Scroll() {
+        Column({ space: Space.md }) {
+          Column() {
+            FormFieldLabel({ label: S.password(), topMargin: 0 })
+            TextInput({ text: this.password, placeholder: S.password() })
+              .height(LayoutMetrics.inputHeight)
+              .borderRadius(Radius.control)
+              .backgroundColor($r('app.color.surface_secondary'))
+              .fontColor($r('app.color.text_primary'))
+              .placeholderColor($r('app.color.text_tertiary'))
+              .type(InputType.Password)
+              .enabled(!this.busy)
+              .onChange((v: string) => { this.password = v; })
+              .onSubmit(() => { this.reenter(); })
+          }
+          .width('100%')
+          .padding(Space.md)
+          .borderRadius(Radius.group)
+          .backgroundColor($r('app.color.surface'))
+
+          BusyButton({
+            label: S.continuePage(),
+            busy: this.busy,
+            onAction: () => { this.reenter(); },
           })
-        BusyButton({ label: S.continuePage(), busy: this.busy, onAction: () => { this.reenter(); } })
-          .margin({ top: 24 })
-        Text(S.loginWithRecoveryKey())
-          .fontSize(14)
-          .fontColor($r('app.color.accent'))
-          .margin({ top: 16 })
-          .onClick(() => {
-            Router.push('recover', undefined);
+
+          GhostActionButton({
+            label: S.loginWithRecoveryKey(),
+            buttonEnabled: !this.busy,
+            onAction: () => { Router.push('recover', undefined); },
           })
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: LayoutMetrics.formMaxWidth })
+        .padding({
+          left: Space.lg,
+          right: Space.lg,
+          top: Space.md,
+          bottom: Space.xl + this.getUIContext().px2vp(this.bottomPx),
+        })
       }
-      .width('100%')
       .layoutWeight(1)
-      .padding({ left: 24, right: 24, top: 48 })
+      .width('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
     }
     .width('100%')
     .height('100%')
+    .backgroundColor($r('app.color.page'))
   }
 
   private async reenter(): Promise<void> {
@@ -543,14 +792,10 @@ export struct PasswordReentryPage {
       const config = Configuration.instance;
       const keyAttributes = config.getKeyAttributes();
       if (keyAttributes === undefined) {
-        // Nothing to unlock: the account is NOT configured, so the correct root
-        // is onboarding. (This path is reachable if the key attributes were lost
-        // — the exact damage finding B used to cause on a 2FA login.)
         Toast.show(S.sessionExpired());
         Router.goToOnboardingRoot();
         return;
       }
-      // The KEK is the SRP retry's only input, so it must be captured here.
       let kek: Uint8Array;
       try {
         kek = await config.decryptSecretsAndGetKeyEncKey(this.password, keyAttributes);
@@ -559,16 +804,8 @@ export struct PasswordReentryPage {
         this.busy = false;
         return;
       }
-      // Port of upstream `_registerSRPForExistingUsers(kek).ignore()`
-      // (password_reentry_page.dart:113, :190-208). This is what makes the
-      // "SRP setup is retried on next password reentry" promise real; the
-      // previous revision left the comment with no implementation (finding D).
-      // Deliberately NOT awaited, exactly like upstream: the retry must not
-      // block or fail an otherwise successful login.
       UserService.registerSrpForExistingUsers(this.email, kek)
         .catch(() => {
-          // Already contained inside the helper; belt and braces so an
-          // unhandled rejection can never surface as an app error.
         });
       EventBus.fire(Events.SIGNED_IN, null);
       AuthenticatorService.instance.onlineSync();
@@ -583,6 +820,7 @@ export struct PasswordReentryPage {
 
 @Component
 export struct RecoverAccountPage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   @State recoveryKey: string = '';
   @State busy: boolean = false;
   private appearance: number = 0;
@@ -595,32 +833,64 @@ export struct RecoverAccountPage {
 
   build() {
     Column() {
-      TopBarSimple({ title: S.recoverAccount(), onBack: () => {
-        this.appearance++;
-        this.recoveryKey = '';
-        Router.back();
-      }})
-      Column() {
-        Text(S.recoveryKeyDescription())
-          .fontSize(14)
-          .fontColor($r('sys.color.ohos_id_color_secondary'))
-          .textAlign(TextAlign.Center)
-        TextArea({ text: this.recoveryKey, placeholder: S.recoveryKeyTitle() })
-          .height(120)
-          .enabled(!this.busy)
-          .margin({ top: 16 })
-          .onChange((v: string) => {
-            this.recoveryKey = v;
+      PageHeader({
+        title: S.recoverAccount(),
+        backEnabled: !this.busy,
+        onBack: () => {
+          this.appearance++;
+          this.recoveryKey = '';
+          Router.back();
+        },
+      })
+
+      Scroll() {
+        Column({ space: Space.md }) {
+          CalloutBanner({
+            message: S.recoveryKeyDescription(),
+            tone: 'info',
+            symbol: $r('sys.symbol.key_shield'),
           })
-        BusyButton({ label: S.continuePage(), busy: this.busy, onAction: () => { this.recover(); } })
-          .margin({ top: 24 })
+
+          Column() {
+            FormFieldLabel({ label: S.recoveryKeyTitle(), topMargin: 0 })
+            TextArea({ text: this.recoveryKey, placeholder: S.recoveryKeyTitle() })
+              .height(136)
+              .borderRadius(Radius.control)
+              .backgroundColor($r('app.color.surface_secondary'))
+              .fontColor($r('app.color.text_primary'))
+              .placeholderColor($r('app.color.text_tertiary'))
+              .enabled(!this.busy)
+              .onChange((v: string) => { this.recoveryKey = v; })
+          }
+          .width('100%')
+          .padding(Space.md)
+          .borderRadius(Radius.group)
+          .backgroundColor($r('app.color.surface'))
+
+          BusyButton({
+            label: S.continuePage(),
+            busy: this.busy,
+            buttonEnabled: this.recoveryKey.trim().length > 0,
+            onAction: () => { this.recover(); },
+          })
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: LayoutMetrics.formMaxWidth })
+        .padding({
+          left: Space.lg,
+          right: Space.lg,
+          top: Space.sm,
+          bottom: Space.xl + this.getUIContext().px2vp(this.bottomPx),
+        })
       }
-      .width('100%')
       .layoutWeight(1)
-      .padding({ left: 24, right: 24, top: 48 })
+      .width('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
     }
     .width('100%')
     .height('100%')
+    .backgroundColor($r('app.color.page'))
   }
 
   private async recover(): Promise<void> {
@@ -653,6 +923,7 @@ export struct RecoverAccountPage {
 /** SRP password login page. */
 @Component
 export struct SrpLoginPage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   @State password: string = '';
   @State busy: boolean = false;
   private email: string = '';
@@ -668,38 +939,66 @@ export struct SrpLoginPage {
 
   build() {
     Column() {
-      TopBarSimple({ title: S.login(), onBack: () => {
-        Router.back();
-      }})
-      Column() {
-        Text(S.password())
-          .fontSize(22)
-          .fontWeight(FontWeight.Bold)
-        TextInput({ text: this.password, placeholder: S.password() })
-          .height(46)
-          .type(InputType.Password)
-          .margin({ top: 24 })
-          .onChange((v: string) => {
-            this.password = v;
+      PageHeader({
+        title: S.login(),
+        subtitle: this.email,
+        backEnabled: !this.busy,
+        onBack: () => { Router.back(); },
+      })
+
+      Scroll() {
+        Column({ space: Space.md }) {
+          Column() {
+            FormFieldLabel({ label: S.password(), topMargin: 0 })
+            TextInput({ text: this.password, placeholder: S.password() })
+              .height(LayoutMetrics.inputHeight)
+              .borderRadius(Radius.control)
+              .backgroundColor($r('app.color.surface_secondary'))
+              .fontColor($r('app.color.text_primary'))
+              .placeholderColor($r('app.color.text_tertiary'))
+              .type(InputType.Password)
+              .enabled(!this.busy)
+              .onChange((v: string) => { this.password = v; })
+              .onSubmit(() => { this.login(); })
+          }
+          .width('100%')
+          .padding(Space.md)
+          .borderRadius(Radius.group)
+          .backgroundColor($r('app.color.surface'))
+
+          BusyButton({
+            label: S.continuePage(),
+            busy: this.busy,
+            onAction: () => { this.login(); },
           })
-        BusyButton({ label: S.continuePage(), busy: this.busy, onAction: () => { this.login(); } })
-          .margin({ top: 24 })
-        Text(S.forgotPassword())
-          .fontSize(14)
-          .fontColor($r('app.color.accent'))
-          .margin({ top: 16 })
-          .onClick(() => {
-            UserService.sendOtt(this.email, '', true).then(() => {
-              Router.push('login-ott', new EmailFlowParam(false, this.email));
-            });
+
+          GhostActionButton({
+            label: S.forgotPassword(),
+            buttonEnabled: !this.busy,
+            onAction: () => {
+              UserService.sendOtt(this.email, '', true).then(() => {
+                Router.push('login-ott', new EmailFlowParam(false, this.email));
+              });
+            },
           })
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: LayoutMetrics.formMaxWidth })
+        .padding({
+          left: Space.lg,
+          right: Space.lg,
+          top: Space.md,
+          bottom: Space.xl + this.getUIContext().px2vp(this.bottomPx),
+        })
       }
-      .width('100%')
       .layoutWeight(1)
-      .padding({ left: 24, right: 24, top: 48 })
+      .width('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
     }
     .width('100%')
     .height('100%')
+    .backgroundColor($r('app.color.page'))
   }
 
   private async login(): Promise<void> {
@@ -725,6 +1024,7 @@ export struct SrpLoginPage {
 /** Two-factor TOTP verification page. */
 @Component
 export struct TwoFactorPage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   @State code: string = '';
   @State busy: boolean = false;
   private sessionID: string = '';
@@ -738,40 +1038,73 @@ export struct TwoFactorPage {
 
   build() {
     Column() {
-      TopBarSimple({ title: S.twoFactorAuthentication(), onBack: () => {
-        Router.back();
-      }})
-      Column() {
-        Text(S.enterSixDigitCode())
-          .fontSize(15)
-          .fontColor($r('sys.color.ohos_id_color_secondary'))
-          .textAlign(TextAlign.Center)
-        TextInput({ text: this.code, placeholder: '123456' })
-          .height(52)
-          .type(InputType.Number)
-          .maxLength(6)
-          .fontSize(22)
-          .textAlign(TextAlign.Center)
-          .margin({ top: 24 })
-          .onChange((v: string) => {
-            this.code = v;
+      PageHeader({
+        title: S.twoFactorAuthentication(),
+        backEnabled: !this.busy,
+        onBack: () => { Router.back(); },
+      })
+
+      Scroll() {
+        Column({ space: Space.md }) {
+          Text(S.enterSixDigitCode())
+            .fontSize(15)
+            .lineHeight(22)
+            .fontColor($r('app.color.text_secondary'))
+            .width('100%')
+
+          Column() {
+            TextInput({ text: this.code, placeholder: '000000' })
+              .height(56)
+              .borderRadius(Radius.control)
+              .backgroundColor($r('app.color.surface_secondary'))
+              .fontColor($r('app.color.text_primary'))
+              .placeholderColor($r('app.color.text_tertiary'))
+              .type(InputType.Number)
+              .maxLength(6)
+              .fontSize(26)
+              .fontWeight(FontWeight.Bold)
+              .fontFeature('"tnum" 1')
+              .letterSpacing(8)
+              .textAlign(TextAlign.Center)
+              .enabled(!this.busy)
+              .onChange((v: string) => { this.code = v; })
+              .onSubmit(() => { this.verify2fa(); })
+          }
+          .width('100%')
+          .padding(Space.md)
+          .borderRadius(Radius.group)
+          .backgroundColor($r('app.color.surface'))
+
+          BusyButton({
+            label: S.verify(),
+            busy: this.busy,
+            buttonEnabled: this.code.trim().length > 0,
+            onAction: () => { this.verify2fa(); },
           })
-        BusyButton({ label: S.verify(), busy: this.busy, onAction: () => { this.verify2fa(); } })
-          .margin({ top: 24 })
-        Text(S.lostDevice())
-          .fontSize(14)
-          .fontColor($r('app.color.accent'))
-          .margin({ top: 16 })
-          .onClick(() => {
-            Toast.show(S.lostDevice());
+
+          GhostActionButton({
+            label: S.lostDevice(),
+            buttonEnabled: !this.busy,
+            onAction: () => { Toast.show(S.lostDevice()); },
           })
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: LayoutMetrics.formMaxWidth })
+        .padding({
+          left: Space.lg,
+          right: Space.lg,
+          top: Space.md,
+          bottom: Space.xl + this.getUIContext().px2vp(this.bottomPx),
+        })
       }
-      .width('100%')
       .layoutWeight(1)
-      .padding({ left: 24, right: 24, top: 48 })
+      .width('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
     }
     .width('100%')
     .height('100%')
+    .backgroundColor($r('app.color.page'))
   }
 
   private async verify2fa(): Promise<void> {
@@ -780,16 +1113,8 @@ export struct TwoFactorPage {
     }
     this.busy = true;
     try {
-      // The endpoint call, the status handling AND the LoginResponse parsing all
-      // live in UserService. The page must never build the DTO itself: doing so
-      // previously dropped `keyAttributes`, which `saveLoginResponse` then
-      // cleared from secure state on a SUCCESSFUL 2FA login (finding B).
       const response: LoginResponse = await UserService.verifyTwoFactor(this.sessionID, this.code.trim());
       await UserService.saveLoginResponse(response, Configuration.instance);
-      // The 2FA session is now consumed, so the 2FA page (and whatever login
-      // page led here) must not remain reachable via Back. Upstream does the same
-      // with `pushAndRemoveUntil(..., (route) => route.isFirst)`
-      // (user_service.dart:890-897).
       Router.resetTo('password-reenter', undefined);
     } catch (e) {
       const message: string = (e as Error).message;
@@ -805,29 +1130,15 @@ export struct TwoFactorPage {
   }
 }
 
-@Component
-struct TopBarSimple {
-  @Prop title: string = '';
-  onBack: () => void = () => {};
-  build() { PageHeader({ title: this.title, onBack: this.onBack }) }
-}
-
 /** Presentation orchestration copied from the verified SRP page; service semantics unchanged. */
 async function completePasswordLogin(email: string, password: string, attrs: SrpAttributes): Promise<void> {
   const response = await UserService.loginWithPassword(email, password, attrs);
-  // Mirrors upstream `verifyEmailViaPassword` (user_service.dart:782-793),
-  // which checks passkey FIRST, then two-factor, and only persists the
-  // session in the else branch. The decision is made in UserService so it is
-  // covered by the host tests rather than re-derived here.
   const step: PostLoginStep = UserService.postLoginStep(response);
   if (step === PostLoginStep.passkey) {
     Router.push('passkey-login', response);
     return;
   }
   if (step === PostLoginStep.twoFactor) {
-    // Previously this showed "Additional verification required. Please login
-    // with OTT." and navigated BACK, discarding a perfectly usable SRP
-    // session and forcing the user to restart via e-mail (finding N).
     Router.push('two-factor', new SessionIDParam(response.twoFactorSessionID));
     return;
   }

@@ -1,6 +1,12 @@
 import { common } from '@kit.AbilityKit';
 import { S } from '../app/AppStrings';
-import { PageHeader } from '../components/NativeControls';
+import {
+  BusyButton,
+  CalloutBanner,
+  GhostActionButton,
+  PageHeader,
+  SecondaryButton,
+} from '../components/NativeControls';
 import { LoginResponse, PostLoginStep, UserService } from '../account/UserService';
 import { Configuration } from '../account/Configuration';
 import { Router } from './Router';
@@ -8,9 +14,11 @@ import { SessionIDParam } from './PageParams';
 import { Toast } from '../utils/Toast';
 import { EventBus, Events } from '../events/EventBus';
 import { accountsPage } from '../account/AccountSettingsService';
+import { LayoutMetrics, Space } from '../theme/DesignTokens';
 
 @Component
 export struct PasskeyPage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   private login?: LoginResponse;
   private visible: boolean = false;
   private returned: boolean = false;
@@ -27,6 +35,7 @@ export struct PasskeyPage {
     this.visible = true;
     EventBus.on<string>(Events.PASSKEY_RETURNED, this.onReturn);
   }
+
   aboutToDisappear(): void {
     this.visible = false;
     EventBus.off<string>(Events.PASSKEY_RETURNED, this.onReturn);
@@ -61,17 +70,62 @@ export struct PasskeyPage {
       }
     }
   }
+
   build() {
-    Column({ space: 14 }) {
-      PageHeader({ title: S.passkeys(), onBack: () => { Router.back(); } })
-      Text(S.passkeyInstructions())
-      Button(S.openPasskey()).enabled(!this.busy).onClick(() => { this.proceed(true); })
-      Button(S.verify()).enabled(!this.busy).onClick(() => { this.proceed(false); })
-      if (this.hasTotp) {
-        Button(S.useTotp()).enabled(!this.busy).onClick(() => {
-          if (this.login) { Router.push('two-factor', new SessionIDParam(this.login.twoFactorSessionID)); }
+    Column() {
+      PageHeader({
+        title: S.passkeys(),
+        backEnabled: !this.busy,
+        onBack: () => { Router.back(); },
+      })
+
+      Scroll() {
+        Column({ space: Space.md }) {
+          CalloutBanner({
+            message: S.passkeyInstructions(),
+            tone: 'info',
+            symbol: $r('sys.symbol.key_shield'),
+          })
+
+          BusyButton({
+            label: S.openPasskey(),
+            busy: this.busy,
+            onAction: () => { this.proceed(true); },
+          })
+
+          SecondaryButton({
+            label: S.verify(),
+            elevated: true,
+            buttonEnabled: !this.busy,
+            onAction: () => { this.proceed(false); },
+          })
+
+          if (this.hasTotp) {
+            GhostActionButton({
+              label: S.useTotp(),
+              buttonEnabled: !this.busy,
+              onAction: () => {
+                if (this.login) { Router.push('two-factor', new SessionIDParam(this.login.twoFactorSessionID)); }
+              },
+            })
+          }
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: LayoutMetrics.formMaxWidth })
+        .padding({
+          left: Space.lg,
+          right: Space.lg,
+          top: Space.md,
+          bottom: Space.xl + this.getUIContext().px2vp(this.bottomPx),
         })
       }
-    }.width('100%').height('100%').padding(16)
+      .layoutWeight(1)
+      .width('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor($r('app.color.page'))
   }
 }

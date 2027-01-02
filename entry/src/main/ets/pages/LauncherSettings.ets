@@ -3,6 +3,8 @@ import { DrawableDescriptor } from '@kit.ArkUI';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { S } from '../app/AppStrings';
 import { Toast } from '../utils/Toast';
+import { EmptyStateView, InsetDivider } from '../components/NativeControls';
+import { LayoutMetrics, Radius, Space, TypeScale } from '../theme/DesignTokens';
 
 export function supportsLauncherIcons(): boolean {
   return deviceInfo.sdkApiVersion >= 26 && typeof bundleManager.getAlternateIcons === 'function' &&
@@ -67,23 +69,58 @@ export struct LauncherSettings {
   build() {
     Column() {
       if (this.failed) {
-        Text(S.launcherFailure()).padding(16)
+        EmptyStateView({
+          symbol: $r('sys.symbol.exclamationmark_triangle'),
+          title: S.launcherFailure(),
+        })
       } else if (!this.available.length) {
-        LoadingProgress().width(40).height(40)
+        Row() {
+          LoadingProgress().width(36).height(36).color($r('app.color.accent'))
+        }.width('100%').height(160).justifyContent(FlexAlign.Center)
       } else {
-        ForEach(this.available, (item: LauncherChoice) => {
-          Button({ type: ButtonType.Normal }) {
-            Row({ space: 16 }) {
-              Image(item.icon).width(52).height(52).borderRadius(13)
-              Text(item.label).fontSize(16).layoutWeight(1).fontColor($r('sys.color.ohos_id_color_primary'))
-              if (this.selected === item.name) {
-                SymbolGlyph($r('sys.symbol.checkmark_circle_fill')).fontSize(24).fontColor([$r('app.color.accent')])
+        ForEach(this.available, (item: LauncherChoice, idx: number) => {
+          Column() {
+            Button({ type: ButtonType.Normal }) {
+              Row({ space: 14 }) {
+                Image(item.icon)
+                  .width(48)
+                  .height(48)
+                  .borderRadius(12)
+                  .border({
+                    width: this.selected === item.name ? 2 : 0.5,
+                    color: this.selected === item.name ? $r('app.color.accent') : $r('app.color.divider'),
+                  })
+                Text(item.label)
+                  .fontSize(TypeScale.body)
+                  .fontWeight(this.selected === item.name ? 600 : FontWeight.Regular)
+                  .fontColor(this.selected === item.name ? $r('app.color.accent') : $r('app.color.text_primary'))
+                  .layoutWeight(1)
+                if (this.selected === item.name) {
+                  SymbolGlyph($r('sys.symbol.checkmark_circle_fill'))
+                    .fontSize(22)
+                    .fontColor([$r('app.color.accent')])
+                }
               }
-            }.width('100%').padding(14)
-          }.width('100%').backgroundColor(Color.Transparent).enabled(!this.busy)
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+              .padding({ left: Space.md, right: Space.md, top: 12, bottom: 12 })
+            }
+            .width('100%')
+            .constraintSize({ minHeight: LayoutMetrics.rowMinHeight })
+            .backgroundColor(Color.Transparent)
+            .enabled(!this.busy)
             .onClick(() => { this.select(item.name); })
+
+            if (idx < this.available.length - 1) {
+              InsetDivider({ insetStart: 78, insetEnd: Space.md })
+            }
+          }
         }, (item: LauncherChoice) => item.name || 'base')
       }
-    }.width('100%').backgroundColor($r('app.color.surface')).borderRadius(20).clip(true)
+    }
+    .width('100%')
+    .backgroundColor($r('app.color.surface'))
+    .borderRadius(Radius.group)
+    .clip(true)
   }
 }

@@ -5,6 +5,8 @@ import { S } from '../app/AppStrings';
 import { Configuration } from '../account/Configuration';
 import { CodeStore } from '../store/CodeStore';
 import { inspectWatchCodes, WatchOmission, WatchSummary } from '../services/WatchCompatibility';
+import { BusyButton, CalloutBanner, InsetDivider } from '../components/NativeControls';
+import { Radius, Space, TypeScale } from '../theme/DesignTokens';
 
 class WatchInfo {
   label: string;
@@ -86,38 +88,146 @@ export struct WatchSettings {
   }
 
   build() {
-    Column({ space: 16 }) {
+    Column({ space: Space.md }) {
       Column({ space: 14 }) {
-        Text(S.watchInfo()).width('100%').fontSize(15)
-        Button(S.watchCheckNow()).enabled(!this.busy).width('100%').onClick(() => { this.check(); })
-        if (this.busy) { LoadingProgress().height(32).width(32) }
-        if (this.message) { Text(this.message).width('100%').fontSize(14) }
-        ForEach(this.watches, (watch: WatchInfo) => {
-          Text(watch.label).fontWeight(FontWeight.Medium).width('100%')
-          Text(watch.capable ? S.watchReady() : S.watchNoP2p()).fontSize(14).width('100%')
+        Row({ space: 12 }) {
+          Stack() {
+            SymbolGlyph($r('sys.symbol.watch'))
+              .fontSize(20)
+              .fontColor([$r('app.color.accent')])
+          }
+          .width(40)
+          .height(40)
+          .borderRadius(12)
+          .backgroundColor($r('app.color.accent_surface'))
+
+          Text(S.watchInfo())
+            .fontSize(14)
+            .lineHeight(20)
+            .fontColor($r('app.color.text_primary'))
+            .layoutWeight(1)
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Top)
+
+        BusyButton({
+          label: S.watchCheckNow(),
+          busy: this.busy,
+          onAction: () => { this.check(); },
         })
-        Text(S.watchNoSync()).width('100%').fontSize(13).fontColor($r('sys.color.ohos_id_color_secondary'))
-      }.width('100%').padding(16).backgroundColor($r('app.color.surface')).borderRadius(20)
-      if (this.loadFailed) {
-        Text(S.somethingWentWrong())
-      } else if (this.summary !== undefined) {
-        Column({ space: 12 }) {
-          Row() {
-            Text(S.watchCompatible()).layoutWeight(1)
-            Text(this.summary.compatible.toString()).fontWeight(FontWeight.Medium)
-          }.width('100%')
-          Row() {
-            Text(S.watchOmitted()).layoutWeight(1)
-            Text(this.summary.omitted.length.toString()).fontWeight(FontWeight.Medium)
-          }.width('100%')
-          ForEach(this.summary.omitted, (item: WatchOmission) => {
-            Divider()
-            if (item.label) { Text(item.label).width('100%') }
-            Text(item.counter ? S.watchCounter() : S.watchInvalid()).width('100%')
-              .fontSize(13).fontColor($r('sys.color.ohos_id_color_secondary'))
-          }, (item: WatchOmission, index: number) => index.toString())
-        }.width('100%').padding(16).backgroundColor($r('app.color.surface')).borderRadius(20)
+
+        if (this.message) {
+          CalloutBanner({
+            message: this.message,
+            tone: 'warning',
+            symbol: $r('sys.symbol.info_circle'),
+          })
+        }
+
+        if (this.watches.length > 0) {
+          Column() {
+            ForEach(this.watches, (watch: WatchInfo, idx: number) => {
+              Column() {
+                Row({ space: 10 }) {
+                  Column({ space: 2 }) {
+                    Text(watch.label)
+                      .fontSize(15)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor($r('app.color.text_primary'))
+                    Text(watch.capable ? S.watchReady() : S.watchNoP2p())
+                      .fontSize(13)
+                      .fontColor(watch.capable ? $r('app.color.success') : $r('app.color.warning'))
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1)
+                }
+                .width('100%')
+                .padding({ top: 10, bottom: 10 })
+                if (idx < this.watches.length - 1) {
+                  InsetDivider({ insetStart: 0, insetEnd: 0 })
+                }
+              }
+            }, (watch: WatchInfo, idx: number) => `${idx}_${watch.label}`)
+          }
+          .width('100%')
+        }
+
+        Text(S.watchNoSync())
+          .width('100%')
+          .fontSize(12)
+          .lineHeight(18)
+          .fontColor($r('app.color.text_tertiary'))
       }
-    }.width('100%')
+      .width('100%')
+      .padding(Space.md)
+      .backgroundColor($r('app.color.surface'))
+      .borderRadius(Radius.group)
+
+      if (this.loadFailed) {
+        CalloutBanner({
+          message: S.somethingWentWrong(),
+          tone: 'danger',
+          symbol: $r('sys.symbol.exclamationmark_triangle'),
+        })
+      } else if (this.summary !== undefined) {
+        Column() {
+          Row() {
+            Text(S.watchCompatible())
+              .fontSize(TypeScale.body)
+              .fontColor($r('app.color.text_primary'))
+              .layoutWeight(1)
+            Text(this.summary.compatible.toString())
+              .fontSize(16)
+              .fontWeight(600)
+              .fontFeature('"tnum" 1')
+              .fontColor($r('app.color.success'))
+          }
+          .width('100%')
+          .padding({ left: Space.md, right: Space.md, top: 14, bottom: 14 })
+
+          InsetDivider({ insetStart: Space.md, insetEnd: Space.md })
+
+          Row() {
+            Text(S.watchOmitted())
+              .fontSize(TypeScale.body)
+              .fontColor($r('app.color.text_primary'))
+              .layoutWeight(1)
+            Text(this.summary.omitted.length.toString())
+              .fontSize(16)
+              .fontWeight(600)
+              .fontFeature('"tnum" 1')
+              .fontColor(this.summary.omitted.length > 0 ? $r('app.color.warning') : $r('app.color.text_secondary'))
+          }
+          .width('100%')
+          .padding({ left: Space.md, right: Space.md, top: 14, bottom: 14 })
+
+          ForEach(this.summary.omitted, (item: WatchOmission) => {
+            Column() {
+              InsetDivider({ insetStart: Space.md, insetEnd: Space.md })
+              Column({ space: 2 }) {
+                if (item.label) {
+                  Text(item.label)
+                    .fontSize(14)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.text_primary'))
+                    .width('100%')
+                }
+                Text(item.counter ? S.watchCounter() : S.watchInvalid())
+                  .width('100%')
+                  .fontSize(13)
+                  .fontColor($r('app.color.text_secondary'))
+              }
+              .width('100%')
+              .padding({ left: Space.md, right: Space.md, top: 12, bottom: 12 })
+            }
+          }, (item: WatchOmission, index: number) => index.toString())
+        }
+        .width('100%')
+        .backgroundColor($r('app.color.surface'))
+        .borderRadius(Radius.group)
+        .clip(true)
+      }
+    }
+    .width('100%')
   }
 }

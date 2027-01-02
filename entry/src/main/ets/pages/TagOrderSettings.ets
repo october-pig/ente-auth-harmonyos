@@ -5,6 +5,14 @@ import { mergeTagOrder, visibleTags } from '../services/TagOrder';
 import { CodeStore } from '../store/CodeStore';
 import { Toast } from '../utils/Toast';
 import { Router } from './Router';
+import {
+  BusyButton,
+  EmptyStateView,
+  GhostActionButton,
+  IconAction,
+  InsetDivider,
+} from '../components/NativeControls';
+import { Radius, Space, TypeScale } from '../theme/DesignTokens';
 
 @Component
 export struct TagOrderSettings {
@@ -51,28 +59,86 @@ export struct TagOrderSettings {
   }
 
   build() {
-    Column({ space: 14 }) {
+    Column({ space: Space.md }) {
       if (this.failed) {
-        Text(S.settingsSortFailed())
+        EmptyStateView({
+          symbol: $r('sys.symbol.exclamationmark_triangle'),
+          title: S.settingsSortFailed(),
+        })
       } else if (this.busy && !this.tags.length) {
-        LoadingProgress().width(36).height(36)
+        Row() {
+          LoadingProgress().width(36).height(36).color($r('app.color.accent'))
+        }.width('100%').height(180).justifyContent(FlexAlign.Center)
       } else if (!this.tags.length && !this.saved.length) {
-        Text(S.tagOrderEmpty()).fontColor($r('sys.color.ohos_id_color_secondary'))
+        EmptyStateView({
+          symbol: $r('sys.symbol.label'),
+          title: S.tagOrder(),
+          message: S.tagOrderEmpty(),
+        })
       } else {
-        Text(S.tagOrderInfo()).fontColor($r('sys.color.ohos_id_color_secondary')).fontSize(14)
+        Text(S.tagOrderInfo())
+          .fontSize(14)
+          .lineHeight(20)
+          .fontColor($r('app.color.text_secondary'))
+          .width('100%')
+          .padding({ left: 4, right: 4 })
+
         Column() {
-          ForEach(this.tags, (tag: string) => {
-            Row({ space: 8 }) {
-              Text(tag).layoutWeight(1).fontSize(16)
-              Button(S.moveTagUp()).enabled(this.tags[0] !== tag).onClick(() => { this.move(tag, -1); })
-              Button(S.moveTagDown()).enabled(this.tags[this.tags.length - 1] !== tag).onClick(() => { this.move(tag, 1); })
-            }.padding(12).width('100%')
+          ForEach(this.tags, (tag: string, idx: number) => {
+            Column() {
+              Row({ space: 6 }) {
+                SymbolGlyph($r('sys.symbol.label'))
+                  .fontSize(17)
+                  .fontColor([$r('app.color.text_secondary')])
+                Text(tag)
+                  .layoutWeight(1)
+                  .fontSize(TypeScale.body)
+                  .fontColor($r('app.color.text_primary'))
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .margin({ left: 6 })
+                IconAction({
+                  symbol: $r('sys.symbol.chevron_up'),
+                  label: S.moveTagUp(),
+                  actionEnabled: idx > 0 && !this.busy,
+                  onAction: () => { this.move(tag, -1); },
+                })
+                IconAction({
+                  symbol: $r('sys.symbol.chevron_down'),
+                  label: S.moveTagDown(),
+                  actionEnabled: idx < this.tags.length - 1 && !this.busy,
+                  onAction: () => { this.move(tag, 1); },
+                })
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
+              .padding({ left: Space.md, right: Space.xs, top: 8, bottom: 8 })
+
+              if (idx < this.tags.length - 1) {
+                InsetDivider({ insetStart: Space.md, insetEnd: Space.md })
+              }
+            }
           }, (tag: string) => tag)
-        }.width('100%').backgroundColor($r('app.color.surface')).borderRadius(20)
-        Button(S.save()).width('100%').enabled(this.tags.length > 0).onClick(() => { this.save(false); })
-        Button(S.tagOrderReset()).backgroundColor(Color.Transparent).fontColor($r('app.color.accent'))
-          .onClick(() => { this.save(true); })
+        }
+        .width('100%')
+        .backgroundColor($r('app.color.surface'))
+        .borderRadius(Radius.group)
+        .clip(true)
+
+        BusyButton({
+          label: S.save(),
+          busy: this.busy,
+          buttonEnabled: this.tags.length > 0,
+          onAction: () => { this.save(false); },
+        })
+        GhostActionButton({
+          label: S.tagOrderReset(),
+          buttonEnabled: !this.busy,
+          onAction: () => { this.save(true); },
+        })
       }
-    }.width('100%').enabled(!this.busy)
+    }
+    .width('100%')
+    .enabled(!this.busy)
   }
 }

@@ -4,11 +4,21 @@ import { picker } from '@kit.CoreFileKit';
 import { LocalBackup } from '../services/LocalBackup';
 import { S } from '../app/AppStrings';
 import { Toast } from '../utils/Toast';
-import { PageHeader } from '../components/NativeControls';
+import {
+  BusyButton,
+  CalloutBanner,
+  FormFieldLabel,
+  GhostActionButton,
+  InsetDivider,
+  PageHeader,
+  SecondaryButton,
+} from '../components/NativeControls';
 import { Router } from './Router';
+import { LayoutMetrics, Radius, Space, TypeScale } from '../theme/DesignTokens';
 
 @Component
 export struct LocalBackupPage {
+  @StorageProp('uiNavigationBottomPx') bottomPx: number = 0;
   @State uri: string = '';
   private download: boolean = false;
   private folderPicker: boolean = deviceInfo.deviceType !== 'phone' &&
@@ -19,9 +29,13 @@ export struct LocalBackupPage {
   @State busy: boolean = true;
 
   aboutToAppear(): void { this.refresh(); }
+
   private async refresh(): Promise<void> {
-    try { this.uri = await LocalBackup.directory(); this.download = await LocalBackup.usesDownloadDirectory(); this.backupEnabled = await LocalBackup.enabled(); }
-    catch (_error) { Toast.show(S.settingsSaveFailed()); }
+    try {
+      this.uri = await LocalBackup.directory();
+      this.download = await LocalBackup.usesDownloadDirectory();
+      this.backupEnabled = await LocalBackup.enabled();
+    } catch (_error) { Toast.show(S.settingsSaveFailed()); }
     finally { this.busy = false; }
   }
 
@@ -48,26 +62,157 @@ export struct LocalBackupPage {
 
   build() {
     Column() {
-      PageHeader({ title: S.localBackups(), onBack: () => { Router.back(); } })
+      PageHeader({
+        title: S.localBackups(),
+        backEnabled: !this.busy,
+        onBack: () => { Router.back(); },
+      })
+
       Scroll() {
-        Column({ space: 14 }) {
-          Text(S.backupDescription())
-          if (this.folderPicker) {
-            Button(S.backupDirectory()).onClick(() => { this.execute('pick'); })
+        Column({ space: Space.md }) {
+          // Live status header card
+          Column({ space: 10 }) {
+            Row({ space: 12 }) {
+              Stack() {
+                SymbolGlyph($r('sys.symbol.externaldrive_badge_lock_fill'))
+                  .fontSize(20)
+                  .fontColor([this.backupEnabled ? $r('app.color.success') : $r('app.color.text_secondary')])
+              }
+              .width(40)
+              .height(40)
+              .borderRadius(12)
+              .backgroundColor(this.backupEnabled ? $r('app.color.success_surface') : $r('app.color.surface_secondary'))
+
+              Column({ space: 2 }) {
+                Text(this.backupEnabled ? S.backupStatusActive() : S.backupStatusInactive())
+                  .fontSize(16)
+                  .fontWeight(600)
+                  .fontColor($r('app.color.text_primary'))
+                Text(S.backupDescription())
+                  .fontSize(13)
+                  .lineHeight(18)
+                  .fontColor($r('app.color.text_secondary'))
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Top)
+
+            if (this.uri) {
+              InsetDivider({ insetStart: 0, insetEnd: 0 })
+              Column({ space: 4 }) {
+                Text(S.backupFolderSelected())
+                  .fontSize(12)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.text_secondary'))
+                Text(this.uri)
+                  .fontSize(12)
+                  .fontColor($r('app.color.text_tertiary'))
+                  .maxLines(2)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Start)
+            }
           }
-          Button(S.backupDownload()).onClick(() => { this.execute('download'); })
-          if (this.uri) { Text(this.uri).fontSize(13) }
-          TextInput({ text: this.password, placeholder: S.password() }).type(InputType.Password)
-            .onChange((v: string) => { this.password = v; })
-          TextInput({ text: this.confirm, placeholder: S.confirmPassword() }).type(InputType.Password)
-            .onChange((v: string) => { this.confirm = v; })
-          Button(S.save()).enabled(!!this.uri && !!this.password).onClick(() => { this.execute('save'); })
+          .width('100%')
+          .padding(Space.md)
+          .borderRadius(Radius.group)
+          .backgroundColor($r('app.color.surface'))
+
+          // Folder selection
+          Column({ space: 10 }) {
+            if (this.folderPicker) {
+              SecondaryButton({
+                label: S.backupDirectory(),
+                elevated: true,
+                buttonEnabled: !this.busy,
+                onAction: () => { this.execute('pick'); },
+              })
+            }
+            SecondaryButton({
+              label: S.backupDownload(),
+              elevated: true,
+              buttonEnabled: !this.busy,
+              onAction: () => { this.execute('download'); },
+            })
+          }
+          .width('100%')
+
+          // Encryption password setup
+          Column() {
+            FormFieldLabel({ label: S.password(), topMargin: 0 })
+            TextInput({ text: this.password, placeholder: S.password() })
+              .height(LayoutMetrics.inputHeight)
+              .borderRadius(Radius.control)
+              .backgroundColor($r('app.color.surface_secondary'))
+              .fontColor($r('app.color.text_primary'))
+              .placeholderColor($r('app.color.text_tertiary'))
+              .type(InputType.Password)
+              .enabled(!this.busy)
+              .onChange((v: string) => { this.password = v; })
+
+            FormFieldLabel({ label: S.confirmPassword(), topMargin: 14 })
+            TextInput({ text: this.confirm, placeholder: S.confirmPassword() })
+              .height(LayoutMetrics.inputHeight)
+              .borderRadius(Radius.control)
+              .backgroundColor($r('app.color.surface_secondary'))
+              .fontColor($r('app.color.text_primary'))
+              .placeholderColor($r('app.color.text_tertiary'))
+              .type(InputType.Password)
+              .enabled(!this.busy)
+              .onChange((v: string) => { this.confirm = v; })
+          }
+          .width('100%')
+          .padding(Space.md)
+          .borderRadius(Radius.group)
+          .backgroundColor($r('app.color.surface'))
+
+          CalloutBanner({
+            message: S.settingsBackupHint(),
+            tone: 'info',
+            symbol: $r('sys.symbol.info_circle'),
+          })
+
+          BusyButton({
+            label: S.save(),
+            busy: this.busy,
+            buttonEnabled: !!this.uri && !!this.password,
+            onAction: () => { this.execute('save'); },
+          })
+
           if (this.backupEnabled) {
-            Button(S.backupNow()).onClick(() => { this.execute('now'); })
-            Button(S.disableBackup()).onClick(() => { this.execute('disable'); })
+            SecondaryButton({
+              label: S.backupNow(),
+              elevated: true,
+              buttonEnabled: !this.busy,
+              onAction: () => { this.execute('now'); },
+            })
+            GhostActionButton({
+              label: S.disableBackup(),
+              destructive: true,
+              buttonEnabled: !this.busy,
+              onAction: () => { this.execute('disable'); },
+            })
           }
-        }.width('100%').padding(20).enabled(!this.busy)
-      }.width('100%').layoutWeight(1).align(Alignment.Top)
-    }.width('100%').height('100%')
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: LayoutMetrics.formMaxWidth })
+        .padding({
+          left: LayoutMetrics.pageGutter,
+          right: LayoutMetrics.pageGutter,
+          top: Space.xs,
+          bottom: Space.xl + this.getUIContext().px2vp(this.bottomPx),
+        })
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor($r('app.color.page'))
   }
 }
